@@ -1,0 +1,123 @@
+{
+  "name": "v001",
+  "note": "4 ภาพแรก ภาพวาดตัวอย่าง",
+  "created": "2026-12-26 15:40:44",
+  "items": [
+    {
+      "id": "0001-bed",
+      "source": "bedroom.jpg",
+      "raw": "raw/0001-bed.jpg",
+      "raw_size": [
+        1024,
+        1024
+      ],
+      "style": "demo",
+      "furniture": "bed",
+      "crop": {
+        "position": 0.5,
+        "zoom": 1.0
+      },
+      "image": "objects/fc/fcddbf17208e272da9a178328ae199c4.png",
+      "dhash": "01111393580c4c0c",
+      "mask": "objects/e4/e411f4593d7f7ceac6a42f6ece7b7856.png",
+      "box": [
+        55,
+        395,
+        585,
+        915
+      ],
+      "caption": "bed, beige frame, beige fabric headboard, white fabric bedding",
+      "draft": "",
+      "approved": true,
+      "created": "2026-12-26 15:40:43",
+      "updated": "2026-12-26 15:40:43"
+    },
+    {
+      "id": "0002-nightstand",
+      "source": "bedroom.jpg",
+      "raw": "raw/0002-nightstand.jpg",
+      "raw_size": [
+        1024,
+        1024
+      ],
+      "style": "demo",
+      "furniture": "nightstand",
+      "crop": {
+        "position": 0.5,
+        "zoom": 1.0
+      },
+      "image": "objects/fc/fcddbf17208e272da9a178328ae199c4.png",
+      "dhash": "01111393580c4c0c",
+      "mask": "objects/fd/fd0a0b1ae4c2d073e43b061549b798de.png",
+      "box": [
+        645,
+        675,
+        855,
+        905
+      ],
+      "caption": "nightstand, dark wood body",
+      "draft": "",
+      "approved": true,
+      "created": "2026-12-26 15:40:43",
+      "updated": "2026-12-26 15:40:43"
+    },
+    {
+      "id": "0003-lamp",
+      "source": "bedroom.jpg",
+      "raw": "raw/0003-lamp.jpg",
+      "raw_size": [
+        1024,
+        1024
+      ],
+      "style": "demo",
+      "furniture": "lamp",
+      "crop": {
+        "position": 0.5,
+        "zoom": 1.0
+      },
+      "image": "objects/fc/fcddbf17208e272da9a178328ae199c4.png",
+      "dhash": "01111393580c4c0c",
+      "mask": "objects/33/33324862cd23be8b0cd0686c0fa1ba3e.png",
+      "box": [
+        680,
+        495,
+        820,
+        685
+      ],
+      "caption": "lamp, beige fabric shade",
+      "draft": "",
+      "approved": true,
+      "created": "2026-12-26 15:40:43",
+      "updated": "2026-12-26 15:40:43"
+    },
+    {
+      "id": "0004-sofa",
+      "source": "lounge.jpg",
+      "raw": "raw/0004-sofa.jpg",
+      "raw_size": [
+        1024,
+        1024
+      ],
+      "style": "demo",
+      "furniture": "sofa",
+      "crop": {
+        "position": 0.5,
+        "zoom": 1.0
+      },
+      "image": "objects/03/033fe8c78b169e0308084f3873829d0c.png",
+      "dhash": "30b2b26d680b0340",
+      "mask": "objects/75/756eeba9fc56968dd26138c2c166428c.png",
+      "box": [
+        215,
+        475,
+        815,
+        785
+      ],
+      "caption": "sofa, gray fabric body, brown fabric pillows",
+      "draft": "",
+      "approved": true,
+      "created": "2026-12-26 15:40:43",
+      "updated": "2026-12-26 15:40:44"
+    }
+  ]
+}

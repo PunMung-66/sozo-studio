@@ -1,0 +1,24 @@
+{
+  "id": "0005-lamp",
+  "source": "lounge.jpg",
+  "raw": "raw/0005-lamp.jpg",
+  "raw_size": [
+    1024,
+    1024
+  ],
+  "style": "demo",
+  "furniture": "lamp",
+  "crop": {
+    "position": 0.5,
+    "zoom": 1.0
+  },
+  "image": "objects/03/033fe8c78b169e0308084f3873829d0c.png",
+  "dhash": "30b2b26d680b0340",
+  "mask": null,
+  "box": null,
+  "caption": "",
+  "draft": "",
+  "approved": false,
+  "created": "2026-12-26 15:40:44",
+  "updated": "2026-12-26 15:40:44"
+}

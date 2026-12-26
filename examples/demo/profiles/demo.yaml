@@ -1,0 +1,16 @@
+# โปรไฟล์ตัวอย่าง รอบสั้นที่สุดเท่าที่พอเห็นว่าระบบทำงานครบ ไม่ใช่ค่าที่ใช้เทรนจริง
+style: demo
+note: ลองระบบด้วยข้อมูลตัวอย่าง
+
+lora:
+  rank: 8
+  alpha: 8
+
+train:
+  epochs: 5
+  batch_size: 1
+  learning_rate: 0.0001
+  resolution: 1024
+
+mask:
+  outside_weight: 0.1

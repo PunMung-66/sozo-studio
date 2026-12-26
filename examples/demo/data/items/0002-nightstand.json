@@ -1,0 +1,29 @@
+{
+  "id": "0002-nightstand",
+  "source": "bedroom.jpg",
+  "raw": "raw/0002-nightstand.jpg",
+  "raw_size": [
+    1024,
+    1024
+  ],
+  "style": "demo",
+  "furniture": "nightstand",
+  "crop": {
+    "position": 0.5,
+    "zoom": 1.0
+  },
+  "image": "objects/fc/fcddbf17208e272da9a178328ae199c4.png",
+  "dhash": "01111393580c4c0c",
+  "mask": "objects/fd/fd0a0b1ae4c2d073e43b061549b798de.png",
+  "box": [
+    645,
+    675,
+    855,
+    905
+  ],
+  "caption": "nightstand, dark wood body",
+  "draft": "",
+  "approved": true,
+  "created": "2026-12-26 15:40:43",
+  "updated": "2026-12-26 15:40:43"
+}

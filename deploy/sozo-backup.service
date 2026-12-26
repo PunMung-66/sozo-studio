@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the Sozo workspace to Google Drive
+# ยังไม่ได้ล็อกอิน Google Drive = ข้าม
+ConditionPathExists=/root/.config/rclone/rclone.conf
+
+[Service]
+Environment=HOME=/root
+Type=oneshot
+ExecStart=/bin/bash /opt/sozo-studio/deploy/backup.sh

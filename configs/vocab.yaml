@@ -1,0 +1,97 @@
+# คลังคำกลาง ใช้ชุดเดียวกันทั้ง caption ตอนเทรน, prompt ตอนเทส และคำถามที่ให้ Qwen ตอบ
+# ย้ายมาจาก autocheck/core/vocab.py ของโปรเจกต์เก่า
+#   materials: วัสดุ -> สีที่ใช้คู่กันได้ ([] = ไม่ใส่สี เพราะชื่อบอกสีอยู่แล้ว, any = ทุกสี)
+#   furniture: main = ส่วนหลักของชิ้นนั้น, optional = บางชิ้นไม่มีส่วนนี้
+#   styles: สีและวัสดุที่พบบ่อยในสไตล์ ใช้แยกคะแนนในสไตล์กับนอกสไตล์
+colors: [white, beige, gray, black, brown, dark blue, light green, gold]
+materials:
+  light wood: []
+  dark wood: []
+  painted wood: [white, beige, gray, black, dark blue, light green]
+  metal: [white, black, brown, gold]
+  wicker: [white, beige, black, brown]
+  fabric: [white, beige, gray, black, brown, dark blue, light green]
+  velvet: any
+  ceramic: any
+plural_parts: [drawer fronts, handles, legs, pillows, doors, drawers]
+furniture:
+  nightstand:
+    body:
+      main: true
+      colors: any
+      materials: [light wood, dark wood, painted wood, wicker]
+    top:
+      colors: any
+      materials: [light wood, dark wood, painted wood]
+    drawer fronts:
+      colors: any
+      materials: [light wood, dark wood, painted wood, wicker]
+    handles:
+      colors: [black, brown, gold]
+      materials: [light wood, metal]
+    legs:
+      optional: true
+      colors: [white, black, brown, gold]
+      materials: [light wood, dark wood, metal]
+  lamp:
+    shade:
+      colors: any
+      materials: [wicker, fabric, ceramic]
+    stand:
+      main: true
+      colors: any
+      materials: [light wood, metal, ceramic]
+    base:
+      colors: any
+      materials: [light wood, dark wood, metal, ceramic]
+    arm:
+      optional: true
+      colors: [white, black, brown, gold]
+      materials: [light wood, metal]
+  bed:
+    frame:
+      main: true
+      colors: any
+      materials: [light wood, dark wood, painted wood, metal, velvet]
+    headboard:
+      colors: any
+      materials: [light wood, dark wood, wicker, fabric, velvet]
+    bedding:
+      colors: any
+      materials: [fabric, velvet]
+    pillows:
+      colors: any
+      materials: [fabric, velvet]
+    legs:
+      optional: true
+      colors: [black, brown, gold]
+      materials: [light wood, dark wood, metal]
+  closet:
+    body:
+      main: true
+      colors: any
+      materials: [light wood, dark wood, painted wood]
+    doors:
+      colors: any
+      materials: [light wood, dark wood, painted wood, wicker]
+    handles:
+      colors: [black, brown, gold]
+      materials: [light wood, metal]
+    drawers:
+      optional: true
+      colors: any
+      materials: [light wood, dark wood, painted wood, wicker]
+    legs:
+      optional: true
+      colors: [white, black, brown, gold]
+      materials: [light wood, dark wood, metal]
+styles:
+  japandi:
+    colors: [white, beige, black, brown, light green]
+    materials: [light wood, wicker, fabric, ceramic]
+  industrial:
+    colors: [gray, black, brown]
+    materials: [light wood, dark wood, metal, fabric]
+  glam:
+    colors: [white, gray, dark blue, gold]
+    materials: [painted wood, metal, fabric, velvet, ceramic]

@@ -1,0 +1,29 @@
+{
+  "id": "0003-lamp",
+  "source": "bedroom.jpg",
+  "raw": "raw/0003-lamp.jpg",
+  "raw_size": [
+    1024,
+    1024
+  ],
+  "style": "demo",
+  "furniture": "lamp",
+  "crop": {
+    "position": 0.5,
+    "zoom": 1.0
+  },
+  "image": "objects/fc/fcddbf17208e272da9a178328ae199c4.png",
+  "dhash": "01111393580c4c0c",
+  "mask": "objects/33/33324862cd23be8b0cd0686c0fa1ba3e.png",
+  "box": [
+    680,
+    495,
+    820,
+    685
+  ],
+  "caption": "lamp, beige fabric shade",
+  "draft": "",
+  "approved": true,
+  "created": "2026-12-26 15:40:43",
+  "updated": "2026-12-26 15:40:43"
+}

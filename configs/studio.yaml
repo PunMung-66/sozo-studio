@@ -1,0 +1,27 @@
+# ค่ากลางของระบบ ส่วนค่าเทรนอยู่ใน configs/profiles/
+
+# ค่าสร้างภาพเทส ใช้เหมือนกันทุกรอบ
+# ล็อกไว้หลังเทส baseline ครั้งแรก ถ้าแก้ คะแนนเก่ากับใหม่จะเทียบกันไม่ได้ (ระบบจะแยกกลุ่มให้เอง)
+generation:
+  model: diffusers/stable-diffusion-xl-1.0-inpainting-0.1
+  steps: 50
+  guidance: 7.5
+  strength: 1.0
+  negative_prompt: "bad anatomy, deformed, ugly, blurry"
+  seeds: [42, 123, 2024]       # เทสปกติใช้ทุก seed ส่วนเทสเร็วใช้ตัวแรกตัวเดียว
+
+# Qwen ผ่าน Ollama ใช้ให้คะแนนภาพเทส และร่าง caption
+qwen:
+  backend: ollama              # fake = คำตอบปลอม ไว้ลองระบบเท่านั้น
+  host: http://localhost:11434
+  model: qwen2.5vl:7b
+  temperature: 0
+  crop_margin: 0.15            # ครอปรอบกรอบเผื่อกี่ส่วนก่อนส่งให้ดู
+  min_crop_size: 256
+
+dataset:
+  size: 1024                   # ภาพทุกใบถูกครอป 1:1 แล้วย่อเป็นขนาดนี้
+
+web:
+  host: 127.0.0.1              # เปิดให้เครื่องอื่นในวงเข้าได้ให้ใช้ 0.0.0.0 (หน้าเว็บไม่มีรหัสผ่าน)
+  port: 7860

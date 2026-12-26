@@ -1,0 +1,29 @@
+{
+  "id": "0004-sofa",
+  "source": "lounge.jpg",
+  "raw": "raw/0004-sofa.jpg",
+  "raw_size": [
+    1024,
+    1024
+  ],
+  "style": "demo",
+  "furniture": "sofa",
+  "crop": {
+    "position": 0.5,
+    "zoom": 1.0
+  },
+  "image": "objects/03/033fe8c78b169e0308084f3873829d0c.png",
+  "dhash": "30b2b26d680b0340",
+  "mask": "objects/75/756eeba9fc56968dd26138c2c166428c.png",
+  "box": [
+    215,
+    475,
+    815,
+    785
+  ],
+  "caption": "sofa, gray fabric body, brown fabric pillows",
+  "draft": "",
+  "approved": true,
+  "created": "2026-12-26 15:40:43",
+  "updated": "2026-12-26 15:40:44"
+}

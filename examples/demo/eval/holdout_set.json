@@ -1,0 +1,41 @@
+[
+ {
+  "prompt_id": "h_ct_1",
+  "style": "all",
+  "furniture": "coffee table",
+  "prompt": "black coffee table",
+  "length": "short",
+  "format": "tag",
+  "case": "normal",
+  "attributes": [
+   {
+    "part": "top",
+    "color": "black",
+    "material": null
+   }
+  ],
+  "room": "livingroom.png"
+ },
+ {
+  "prompt_id": "h_ct_2",
+  "style": "all",
+  "furniture": "coffee table",
+  "prompt": "coffee table, beige painted wood top, dark wood legs",
+  "length": "medium",
+  "format": "tag",
+  "case": "normal",
+  "attributes": [
+   {
+    "part": "top",
+    "color": "beige",
+    "material": "painted wood"
+   },
+   {
+    "part": "legs",
+    "color": null,
+    "material": "dark wood"
+   }
+  ],
+  "room": "livingroom.png"
+ }
+]

@@ -1,0 +1,21 @@
+# เครื่องที่ใช้เทรนและสร้างภาพเทส
+# ย้ายเครื่อง = แก้ host หรือเพิ่มรายการใหม่ แล้วเปลี่ยน target (หรือสั่ง `uv run sozo server use <ชื่อ>`)
+# repo นี้เป็น public: คัดลอกไฟล์นี้ไปที่ workspace/servers.yaml แล้วใส่ IP กับ user ที่นั่น ระบบจะใช้ไฟล์นั้นแทน
+# ห้ามใส่รหัสผ่านในไฟล์นี้ ระบบเข้าเครื่องด้วย SSH key เท่านั้น
+target: bigv
+
+servers:
+  bigv:
+    type: ssh
+    host: ""                   # ใส่ IP ของเครื่องเทรน
+    user: ""
+    port: 22
+    key: ~/.ssh/id_rsa
+    workdir: ~/sozo-worker     # โฟลเดอร์ทำงานบนเครื่องนั้น (สร้างให้เอง)
+    gpu: 0                     # หมายเลข GPU ที่จะใช้ (ดูจาก nvidia-smi)
+
+  # เครื่องที่เปิด Sozo Studio อยู่ ใช้ได้ถ้าเครื่องนี้มี GPU NVIDIA
+  local:
+    type: local
+    workdir: ~/sozo-worker
+    gpu: 0

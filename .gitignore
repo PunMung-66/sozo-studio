@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+# ข้อมูลจริงและผลเทรน (ใหญ่ และเป็นของแต่ละเครื่อง)
+/workspace/
+/workspace-example/
+# ความลับ
+.env
+.gradio/

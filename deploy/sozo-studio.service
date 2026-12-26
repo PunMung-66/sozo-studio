@@ -1,0 +1,17 @@
+[Unit]
+Description=Sozo Studio
+After=network-online.target tailscaled.service ollama.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment=HOME=/root
+WorkingDirectory=/opt/sozo-studio
+EnvironmentFile=/opt/sozo-studio/.env
+ExecStart=/opt/sozo-studio/.venv/bin/sozo studio --host ${SOZO_HOST}
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
