@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import shutil
 import threading
 import time
 import traceback
@@ -58,6 +59,9 @@ class Queue:
         if job is None:
             raise SozoError(f"Job {job_id} not found")
         return job
+
+    def exists(self, job_id: str) -> bool:
+        return (self.root / f"{Path(job_id).name}.json").exists()
 
     def update(self, job_id: str, **changes) -> dict:
         job = {**self.get(job_id), **changes}
@@ -128,12 +132,50 @@ class Queue:
             raise SozoError("This job is still running or already done")
         if is_old_test(job):
             raise SozoError(OLD_TEST)
+        if job.get("run"):
+            Runs(self.ws).get(job["run"])       # it may have been deleted
         (self.root / f"{job['id']}.cancel").unlink(missing_ok=True)
         self.update(job_id, status="queued", error="", stage="", started_remote=False)
         self._run_status(job, "queued")
         for j in self.all():
             if j["after"] == job_id and j["status"] in ("skipped", "cancelled") and not is_old_test(j):
                 self.retry(j["id"])
+
+    def with_followers(self, job_id: str) -> list[dict]:
+        """The job, and the later steps that cannot run without it. Steps after a finished job do not need it any more."""
+        job, jobs = self.get(job_id), self.all()
+        if job["status"] == "done":
+            return [job]
+        return [job] + [x for j in jobs if j["after"] == job_id for x in self.with_followers(j["id"])]
+
+    def check_deletable(self, job_id: str) -> list[dict]:
+        jobs = self.with_followers(job_id)
+        if jobs[0]["status"] in ACTIVE:
+            raise SozoError(f"This job is {STATUS[jobs[0]['status']].lower()}. Cancel it first, then you can delete it.")
+        return jobs
+
+    def delete(self, job_id: str) -> int:
+        """Take a job out of the list, with its log. The run, its adapter and its scores stay. Pictures from Playground go. Returns how many jobs were deleted."""
+        jobs = self.check_deletable(job_id)
+        for j in reversed(jobs):
+            for end in ("json", "log", "cancel"):
+                (self.root / f"{j['id']}.{end}").unlink(missing_ok=True)
+            if j["kind"] == "play":
+                shutil.rmtree(self.ws.playground / j["id"], ignore_errors=True)
+        return len(jobs)
+
+    def delete_report(self, run_id: str, key: str) -> None:
+        """Delete one test of a run: its scores and pictures. The adapter and the config stay, so it can be tested again.
+
+        key = '' deletes the record of a run that has no adapter and no tests (it failed, or was cancelled).
+        """
+        runs = Runs(self.ws)
+        if any(j["status"] in ACTIVE and j.get("run") == run_id and (not key or j.get("key") == key) for j in self.all()):
+            raise SozoError("A job is still working on this. Wait for it to finish, or cancel it on the Train page first.")
+        if key:
+            runs.delete_test(run_id, key)
+        else:
+            runs.delete_empty(run_id)
 
     def _run_status(self, job: dict, status: str) -> None:
         if job.get("run"):

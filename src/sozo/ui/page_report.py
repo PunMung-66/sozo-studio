@@ -4,17 +4,17 @@ import gradio as gr
 
 from .. import report
 from ..config import SozoError, Workspace
-from ..jobs import STATUS
+from ..jobs import STATUS, Queue
 from ..runs import Runs
 from ..scoring import METRICS
 from ..vocab import Vocab
-from .common import banner, friendly
+from .common import SHOW_QUESTION, banner, friendly
 
 ALL = "All styles"
 
 
 def build(ws: Workspace, demo: gr.Blocks) -> None:
-    runs = Runs(ws)
+    runs, queue = Runs(ws), Queue(ws)
     banner(ws)
     gr.Markdown("# Report\nEvery run and test, newest first. Click one to download its adapter or report.")
     with gr.Row(equal_height=True):
@@ -32,6 +32,12 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
             adapter = gr.DownloadButton("Download adapter", variant="primary")
             html = gr.DownloadButton("Download HTML")
             csv = gr.DownloadButton("Download CSV")
+            remove = gr.Button("Delete report", variant="stop")
+        with gr.Group(visible=False, elem_classes="sozo-question") as confirm:
+            question = gr.Markdown(container=True)
+            with gr.Row():
+                cancel = gr.Button("Cancel")
+                sure = gr.Button("Yes, delete it for good", variant="stop")
         gr.Markdown("The HTML file has every picture next to the original room, so people can judge the quality by eye. The CSV file has one row per picture.")
         with gr.Accordion("Config used for training", open=False):
             config = gr.Code(language="yaml", show_label=False, interactive=False)
@@ -91,9 +97,32 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
                 adapter: gr.DownloadButton(value=str(runs.download(r)), interactive=True) if file.exists() else gr.DownloadButton(interactive=False),
                 html: gr.DownloadButton(value=str(report.write(ws, r["id"], key))),
                 csv: gr.DownloadButton(value=str(report.csv_test(ws, r["id"], key)), interactive=True) if t else gr.DownloadButton(interactive=False),
+                confirm: gr.Group(visible=False), remove: gr.Button("Delete report" if t else "Delete this run", interactive=bool(t) or runs.is_empty(r)),
                 config: path.read_text(encoding="utf-8") if path.exists() else "# Plain SDXL has no training config"}
+
+    @friendly
+    def on_ask(one):
+        r, key = runs.get(one[0]), one[1]
+        if key:
+            t = r["tests"][key]
+            text = (f"### Delete the report of {r['id']}, {t['name']}?\nThis deletes its scores and its {t['images']} pictures. "
+                    + ("" if r["kind"] == "baseline" else "The adapter and the config stay, so you can test it again."))
+            if r["kind"] == "baseline":
+                text += "Other runs will no longer be compared with it."
+        else:
+            text = f"### Delete {r['id']}?\nThis run has no adapter and no scores, so only its record and config are deleted."
+        return gr.Group(visible=True), text + "\n\n<span class=sozo-bad>You cannot undo this.</span>"
+
+    @friendly
+    def on_sure(one, style_):
+        queue.delete_report(*one)
+        gr.Info("Deleted")
+        return {**refresh(style_), confirm: gr.Group(visible=False)}
 
     first = [table, keys, detail, everything]
     demo.load(refresh, style, first, show_progress="hidden")
     style.change(refresh, style, first, show_progress="hidden")
-    table.select(on_open, keys, [detail, chosen, title, big, adapter, html, csv, config])
+    table.select(on_open, keys, [detail, chosen, title, big, adapter, html, csv, config, confirm, remove])
+    remove.click(on_ask, chosen, [confirm, question]).then(None, js=SHOW_QUESTION)
+    cancel.click(lambda: gr.Group(visible=False), None, confirm)
+    sure.click(on_sure, [chosen, style], [*first, confirm])

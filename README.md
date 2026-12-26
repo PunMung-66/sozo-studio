@@ -80,6 +80,8 @@ The home page always tells you what to do next.
 - Pick test photos **before** the first training. A photo that a run has trained on cannot become a test image.
 - You can edit a version until a run uses it. Then it is locked, but you can still copy it, change its status and note, or delete it.
 - Deleting a version never deletes original photos. **Delete images** in Folders does delete them, and you cannot undo that.
+- **Delete the job** on the Train page only takes it out of the list, with its log. Cancel a running job first.
+- **Delete report** on the Report page deletes the scores and pictures of that test. The adapter and config stay, so you can test it again.
 - The caption of a test image is its test prompt. Studio makes yes/no questions from it. You can edit them as a list or as JSON. `depends_on` holds the number of the question that must be yes first.
 
 ## Captions

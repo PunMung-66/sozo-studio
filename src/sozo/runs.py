@@ -148,6 +148,25 @@ class Runs:
             if result := tests.pop(key, None):
                 self.update(run_id, tests={**tests, new: {**result, "folder": f"tests/{new}"}})
 
+    def delete_test(self, run_id: str, key: str) -> None:
+        with LOCK:
+            tests = self.get(run_id)["tests"]
+            if key not in tests:
+                raise SozoError("This report is already deleted")
+            folder = self.test_dir(run_id, key)
+            del tests[key]
+            self.update(run_id, tests=tests)
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def is_empty(self, run: dict) -> bool:
+        """Nothing worth keeping: no adapter and no test"""
+        return not run["tests"] and not (self.dir(run["id"]) / "adapter.safetensors").exists()
+
+    def delete_empty(self, run_id: str) -> None:
+        if not self.is_empty(self.get(run_id)):
+            raise SozoError(f"{run_id} has an adapter or a test, so its record stays")
+        shutil.rmtree(self.dir(run_id))
+
     def _create(self, name: str, record: dict) -> dict:
         self.root.mkdir(parents=True, exist_ok=True)
         n = max([int(p.name.split("-")[0]) for p in self.root.glob("[0-9]*-*")], default=0)

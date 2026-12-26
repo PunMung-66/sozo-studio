@@ -216,3 +216,48 @@ def test_jobs_from_version_0_1(ws):
     queue.serve(until_idle=True)
     assert queue.get(first["id"])["status"] == "done" and queue.get(gen["id"])["status"] == "skipped"
     assert Runs(ws).get(run_id)["status"] == "done"
+
+
+def test_delete_jobs(ws):
+    run_id, jobs = train(ws)
+    queue = Queue(ws)
+    with pytest.raises(SozoError, match="Cancel it first"):
+        queue.delete(jobs[0]["id"])
+    queue.cancel(jobs[0]["id"])
+    assert queue.delete(jobs[0]["id"]) == 3 and not queue.all()              # the test cannot run without the training
+    assert Queue(ws).add_training(Runs(ws).get(run_id), SET) and queue.serve(until_idle=True)
+    train_job, *_ = queue.all()
+    queue.log_path(train_job["id"]).write_text("log")
+    assert queue.delete(train_job["id"]) == 1 and len(queue.all()) == 2
+    assert not queue.log_path(train_job["id"]).exists() and Runs(ws).get(run_id)["tests"][SET]["score"] == 100
+
+
+def test_delete_a_report(ws):
+    run_id, jobs = train(ws)
+    queue, runs = Queue(ws), Runs(ws)
+    with pytest.raises(SozoError, match="still working"):
+        queue.delete_report(run_id, SET)
+    queue.serve(until_idle=True)
+    folder = runs.test_dir(run_id, SET)
+    queue.delete_report(run_id, SET)
+    assert not folder.exists() and runs.get(run_id)["tests"] == {} and runs.adapter(runs.get(run_id)).exists()
+    assert (runs.dir(run_id) / "profile.yaml").exists() and report.csv_all(ws).exists() and runs.best("demo") is None
+    with pytest.raises(SozoError, match="already deleted"):
+        queue.delete_report(run_id, SET)
+    with pytest.raises(SozoError, match="its record stays"):
+        queue.delete_report(run_id, "")
+    queue.add_test(runs.get(run_id), SET)
+    queue.serve(until_idle=True)
+    assert runs.get(run_id)["tests"][SET]["images"] == 4
+
+
+def test_delete_a_run_with_nothing_in_it(ws):
+    run_id, jobs = train(ws)
+    queue, runs = Queue(ws), Runs(ws)
+    queue.cancel(jobs[0]["id"])
+    queue.serve(until_idle=True)
+    queue.delete_report(run_id, "")
+    assert not runs.dir(run_id).exists() and queue.get(jobs[0]["id"])["status"] == "cancelled"
+    with pytest.raises(SozoError, match="not found"):
+        queue.retry(jobs[0]["id"])
+    assert queue.get(jobs[0]["id"])["status"] == "cancelled"

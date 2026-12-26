@@ -57,6 +57,8 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
     def tick(job_id):
         if not job_id:
             return gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        if not queue.exists(job_id):
+            return "", "This job was deleted", gr.skip(), history()
         j = queue.get(job_id)
         if j["status"] == "done":
             return "", "Done", queue.play_images(j), history()

@@ -9,7 +9,7 @@ from ..remote import Target
 from ..runs import Runs, new_profile, parse_profile
 from ..testsets import TestSets, parse_seeds
 from ..vocab import Vocab
-from .common import banner, friendly, jobs_html
+from .common import SHOW_QUESTION, banner, friendly, jobs_html
 
 TESTS = [("Full test (every seed)", "full"), ("Quick test (first seed only)", "quick")]
 PLAIN = ("Plain SDXL (new adapter)", "")
@@ -66,10 +66,17 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
         job = gr.Dropdown([], label="Job", scale=3)
         stop = gr.Button("Cancel the job", variant="stop")
         again = gr.Button("Run again (failed jobs)")
+        remove = gr.Button("Delete the job", variant="stop")
+    asked = gr.State("")
+    with gr.Group(visible=False, elem_classes="sozo-question") as confirm:
+        question = gr.Markdown(container=True)
+        with gr.Row():
+            cancel = gr.Button("Keep it")
+            sure = gr.Button("Yes, delete the job", variant="stop")
     log = gr.Textbox(label="Latest log", lines=12, max_lines=12, interactive=False, autoscroll=True)
 
     def job_choices():
-        return [(f"{KINDS[j['kind']]} {j.get('run') or ''} · {STATUS[j['status']]}", j["id"]) for j in reversed(queue.all())][:30]
+        return [(f"{KINDS[j['kind']]} {j.get('run') or ''} · {STATUS[j['status']]} · {j['created'][5:16]}", j["id"]) for j in reversed(queue.all())][:30]
 
     def first_load():
         profiles, versions = ws.profiles(), [v for v in reversed(ds.versions()) if v["status"] == "ready"]
@@ -159,10 +166,33 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
         if not path:
             return ""
         body = path.read_text(encoding="utf-8", errors="replace")[-6000:] if path.exists() else ""
-        error = queue.get(job_id)["error"]
+        error = queue.get(job_id)["error"] if queue.exists(job_id) else ""
         return body + (f"\n\n{error}" if error else "") or "No log yet"
 
+    @friendly
+    def on_ask(job_id):
+        if not job_id:
+            raise SozoError("Choose a job first")
+        jobs = queue.check_deletable(job_id)
+        job_ = jobs[0]
+        text = f"### Delete this job?\n{KINDS[job_['kind']]} {job_.get('run') or ''} · {STATUS[job_['status']]}\n\n"
+        if len(jobs) > 1:
+            text += f"The next steps cannot run without it, so they go too: {', '.join(KINDS[j['kind']] for j in jobs[1:])}.\n\n"
+        if job_["kind"] == "play":
+            text += "This also deletes its pictures from Playground."
+        else:
+            text += "This only takes it out of this list, with its log. The run, its adapter and its report stay."
+        return gr.Group(visible=True), text, job_id
+
+    @friendly
+    def on_sure(job_id):
+        n = queue.delete(job_id)
+        gr.Info(f"Deleted {n} job{'s' if n > 1 else ''}")
+        return gr.Group(visible=False), jobs_html(ws), gr.Dropdown(job_choices(), value=None), ""
+
     def tick(job_id):
+        if job_id and not queue.exists(job_id):      # deleted on another page
+            return jobs_html(ws), "", gr.Dropdown(job_choices(), value=None)
         return jobs_html(ws), show_log(job_id), gr.Dropdown(job_choices())
 
     @friendly
@@ -183,5 +213,9 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
     probe.click(on_probe, server, server_result)
     stop.click(lambda j: act(queue.cancel, j), job, board)
     again.click(lambda j: act(queue.retry, j), job, board)
+    remove.click(on_ask, job, [confirm, question, asked]).then(None, js=SHOW_QUESTION)
+    cancel.click(lambda: gr.Group(visible=False), None, confirm)
+    sure.click(on_sure, asked, [confirm, board, job, log])
     job.change(show_log, job, log, show_progress="hidden")
+    job.input(lambda: gr.Group(visible=False), None, confirm, show_progress="hidden")
     gr.Timer(3).tick(tick, job, [board, log, job], show_progress="hidden")
