@@ -12,6 +12,7 @@ Folders on the target
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import subprocess
 import tempfile
@@ -100,6 +101,12 @@ class Target:
         self._rsync([str(path), self._at("store/" + rel)])
         return rel
 
+    def erase_objects(self, rels) -> None:
+        """Delete stored images that nothing uses any more. If one is needed again, it is simply sent again."""
+        good = sorted(r for r in rels if re.fullmatch(r"objects/[0-9a-f]{2}/[0-9a-f]{32}\.png", r))
+        for n in range(0, len(good), 200):
+            self.run(f"cd {shlex.quote(self.home + '/store')} && rm -f -- {' '.join(good[n:n + 200])}")
+
     def start(self, job_id: str, payload: dict) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             write_json(Path(tmp) / "job.json", payload)
@@ -145,10 +152,10 @@ class Target:
         out.append((int(free or 0) >= 40, f"Free space: {free} GB (should be at least 40 GB)"))
         ready = self.run(f"test -f {shlex.quote(self.home)}/OneTrainer/scripts/train.py && "
                          f"{shlex.quote(str(self.cfg.get('python') or self.home + '/venv/bin/python'))} -c "
-                         "'import torch, diffusers, peft; print(torch.__version__, torch.cuda.is_available())'",
+                         "'import torch, diffusers, peft, lpips, skimage; print(torch.__version__, torch.cuda.is_available())'",
                          check=False, timeout=180)
         if ready.returncode != 0:
-            out.append((False, "OneTrainer is not installed. Run `uv run sozo server setup`."))
+            out.append((False, "OneTrainer or a package it needs is not installed. Run `uv run sozo server setup`."))
         else:
             torch, cuda = ready.stdout.split()[-2:]
             out.append((cuda == "True", f"OneTrainer is installed (torch {torch}, GPU {'works' if cuda == 'True' else 'does not work'})"))

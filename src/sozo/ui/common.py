@@ -15,6 +15,10 @@ CSS = """
 .gradio-container main{width:100%!important;max-width:100%!important}
 .sozo-banner{background:#fdf0d5;color:#5b3a00;border:1px solid #e8c98a;border-radius:8px;padding:8px 14px}
 .sozo-banner strong{color:inherit!important}
+.sozo-banner ul{margin:6px 0 6px 18px;list-style:disc}.sozo-banner b{color:inherit!important}
+.sozo-good{background:#ddf3e7;color:#1f6b4a;border-radius:8px;padding:8px 14px}
+.sozo-list .wrap{flex-direction:column;align-items:stretch}
+.sozo-3 .grid-container{grid-template-columns:repeat(3,minmax(0,1fr))!important}.sozo-4 .grid-container{grid-template-columns:repeat(4,minmax(0,1fr))!important}.sozo-6 .grid-container{grid-template-columns:repeat(6,minmax(0,1fr))!important}
 .sozo-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
 .sozo-card{border:1px solid var(--border-color-primary);border-radius:10px;padding:14px 16px;background:var(--block-background-fill)}
 .sozo-card b{display:block;font-size:28px;line-height:1.25;font-variant-numeric:tabular-nums}
@@ -33,14 +37,22 @@ THEME = gr.themes.Soft(primary_hue="orange", neutral_hue="stone",
 
 
 def friendly(fn):
-    """Show our own errors as a clear message instead of just 'Error'."""
+    """Show our own errors as a clear message, and leave the page as it is (a raised error would cover every output with 'Error').
+
+    Only for functions that a button calls. A function that another one calls must raise, or the caller goes on.
+    """
     @functools.wraps(fn)
     def inner(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
         except SozoError as exc:
-            raise gr.Error(str(exc), title="That did not work", print_exception=False) from None
+            gr.Warning(str(exc), title="That did not work", duration=15)
+            return gr.skip()
     return inner
+
+
+def megabytes(size: int) -> str:
+    return f"{size / 1e6:.1f} MB"
 
 
 def banner(ws: Workspace) -> None:
@@ -57,7 +69,7 @@ def jobs_html(ws: Workspace, limit: int = 8, only_active: bool = False) -> str:
     for j in (active + rest)[:limit]:
         bar = f"<progress max={j['total']} value={j['done']}></progress>{j['done']}/{j['total']}" if j["status"] == "running" and j["total"] else ""
         text = f"<span class=sozo-bad>{escape(j['error'])}</span>" if j["error"] else escape(j["stage"]) if j["status"] == "running" else ""
-        kind = KINDS[j["kind"]] + (" holdout" if j.get("set") == "holdout" else "")
+        kind = KINDS[j["kind"]] + (f" ({escape(j['set_name'])}{', quick' if j['quick'] else ''})" if j.get("set_name") else "")
         rows += (f"<div class=sozo-job><div><strong>{kind}</strong> {escape(j.get('run') or '')}</div>"
                  f"<div>{STATUS[j['status']]}</div><div>{text} {bar}</div></div>")
     return rows or "<p>No jobs in the queue</p>"

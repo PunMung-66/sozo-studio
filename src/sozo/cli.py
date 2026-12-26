@@ -49,6 +49,16 @@ def cmd_studio(args) -> int:
     return 0
 
 
+def pick_set(ws, name: str | None) -> str:
+    """The test set with this name, or the only one there is"""
+    from .testsets import TestSets
+    sets = TestSets(ws).all()
+    found = [t["key"] for t in sets if name in (t["name"], t["key"])] if name else [t["key"] for t in sets if t["use"] == "test"]
+    if len(found) != 1:
+        raise SozoError("Choose a test set with --test-set: " + (", ".join(t["name"] for t in sets) or "there are none yet. Make one on the Dataset page."))
+    return found[0]
+
+
 def cmd_train(args) -> int:
     from .dataset import Dataset
     from .jobs import Queue, preflight
@@ -57,45 +67,48 @@ def cmd_train(args) -> int:
     versions = Dataset(ws).versions()
     if not versions and not args.data:
         raise SozoError("There is no dataset version yet. Create one on the Dataset page first.")
-    version = args.data or versions[-1]["name"]
-    test = "none" if args.no_test else "quick" if args.quick else "full"
-    stops, warns = preflight(ws, load_profile(ws, args.profile), version, test)
+    version = args.data or next((v["name"] for v in reversed(versions) if v["status"] == "ready"), versions[-1]["name"])
+    test_set = "" if args.no_test else pick_set(ws, args.test_set)
+    stops, warns = preflight(ws, load_profile(ws, args.profile), version, test_set, args.start_from)
     for w in warns:
         print("Warning:", w)
     if stops:
         raise SozoError("\n".join(stops))
-    run = Runs(ws).create_training(ws.profile_path(args.profile).read_text(encoding="utf-8"), args.profile, version, args.name)
+    run = Runs(ws).create_training(ws.profile_path(args.profile).read_text(encoding="utf-8"), args.profile, version, args.name, start_from=args.start_from)
     print(f"Run {run['id']} uses dataset {version} ({run['images']} images)")
-    return follow(ws, Queue(ws).add_training(run, test)) or show(ws, run["id"])
+    return follow(ws, Queue(ws).add_training(run, test_set, args.quick, args.seeds)) or show(ws, run["id"])
 
 
 def cmd_baseline(args) -> int:
     from .jobs import Queue
     from .runs import Runs
     ws = ws_from(args)
-    run = Runs(ws).create_baseline(args.style)
-    return follow(ws, Queue(ws).add_test(run, quick=args.quick)) or show(ws, run["id"])
+    test_set = pick_set(ws, args.test_set)
+    run = Runs(ws).baseline(args.style)
+    return follow(ws, Queue(ws).add_test(run, test_set, args.quick, args.seeds)) or show(ws, run["id"])
 
 
 def cmd_test(args) -> int:
     from .jobs import Queue
     from .runs import Runs
+    from .testsets import TestSets
     ws = ws_from(args)
     run = Runs(ws).get(args.run)
-    if args.holdout and input("Use holdout only once, on the best run. Type the run name to confirm: ").strip() != run["id"]:
+    test_set = pick_set(ws, args.test_set)
+    if TestSets(ws).get(test_set)["use"] == "holdout" and input("Use holdout only once, on the best run. Type the run name to confirm: ").strip() != run["id"]:
         raise SozoError("Cancelled")
-    return follow(ws, Queue(ws).add_test(run, "holdout" if args.holdout else "test", args.quick)) or show(ws, run["id"])
+    return follow(ws, Queue(ws).add_test(run, test_set, args.quick, args.seeds)) or show(ws, run["id"])
 
 
 def show(ws, run_id: str) -> int:
+    from .report import write
     from .runs import Runs
     runs = Runs(ws)
     r = runs.get(run_id)
-    for which in ("test", "holdout"):
-        if r.get(which):
-            base = runs.baseline_for(r, which)
-            print(f"{which}: {r[which]['score']}%" + (f" (baseline {base[which]['score']}%)" if base else ""))
-    print("Report:", runs.dir(run_id) / "report.html")
+    for key, t in r["tests"].items():
+        base = runs.baseline_for(r, t)
+        print(f"{t['name']}: {t['score']}%" + (f" (plain SDXL {base[0]['tests'][base[1]]['score']}%)" if base else ""))
+        print("Report:", write(ws, run_id, key))
     return 0
 
 
@@ -105,8 +118,8 @@ def cmd_runs(args) -> int:
     if not rows:
         print("No runs yet")
     for r in rows:
-        s = lambda k: f"{r[k]['score']}%" if r.get(k) else "-"  # noqa: E731
-        print(f"{r['id']:<32} {r['style']:<11} {r['dataset'] or '-':<6} test {s('test'):<7} holdout {s('holdout'):<7} {r['status']}")
+        scores = ", ".join(f"{t['name']} {t['score']}%" for t in r["tests"].values()) or "not tested"
+        print(f"{r['id']:<32} {r['style']:<11} {r['dataset'] or '-':<6} {scores} ({r['status']})")
     return 0
 
 
@@ -154,13 +167,16 @@ def main(argv=None) -> int:
     p.add_argument("--name", default="", help="run name")
     p.add_argument("--quick", action="store_true", help="quick test with one seed")
     p.add_argument("--no-test", action="store_true")
+    p.add_argument("--from", dest="start_from", default="", metavar="RUN", help="train the adapter of an old run further")
     p = add("baseline", cmd_baseline, "test plain SDXL, to compare against")
     p.add_argument("style")
     p.add_argument("--quick", action="store_true")
-    p = add("test", cmd_test, "test a run again, or run the holdout test")
+    p = add("test", cmd_test, "test a run again, or with another test set")
     p.add_argument("run")
     p.add_argument("--quick", action="store_true")
-    p.add_argument("--holdout", action="store_true")
+    for name in ("train", "baseline", "test"):
+        sub.choices[name].add_argument("--test-set", help="name of the test set (not needed if there is only one)")
+        sub.choices[name].add_argument("--seeds", default="", help="for example 42,123,2024")
     add("runs", cmd_runs, "list all runs")
     p = add("server", cmd_server, "list, check, set up or switch the training server")
     p.add_argument("action", choices=["list", "check", "setup", "use"])

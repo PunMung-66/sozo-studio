@@ -59,18 +59,28 @@ If Ollama runs on another computer, change `qwen.host` in [`configs/studio.yaml`
 
 | Step | Page | What to do |
 |---|---|---|
-| 1 | Dataset › Training images | Drop images in (they are cropped to 1:1 at 1024 for you), click 2 corners to draw a box, let Qwen draft a caption, fix it, then approve |
-| 2 | Dataset › Test images | Add 12 room images and draw the boxes. Only once. |
-| 3 | Dataset › Versions | Save as v001, v002, ... |
-| 4 | Train › Baseline test | Test plain SDXL. Once per style. |
-| 5 | Train › Train | Choose a profile and a version, then start. It trains, tests, scores and makes the report by itself. |
-| 6 | Report | See which run is best and where it is weak, then go back to step 1 and collect images for that |
-| 7 | Playground | Try your own images and compare adapters |
-| End | Report › Holdout test | Once, on the best run, to check for overfitting |
+| 1 | Dataset › Clean dataset images | Look at the size check, drop images in, choose the part to keep, click 2 corners to draw a box, let Qwen draft a caption, fix it, then approve. Every image is saved as 1:1 at 1024 × 1024. |
+| 2 | Dataset › Folders | Make folders and move images into them. Tick **This folder is for test images** for test and holdout photos. |
+| 3 | Dataset › Test images | Make a test set for each style, pick images from the test folders, and check the questions |
+| 4 | Dataset › Versions | Make a version, choose its folders, leave out images you do not want, and mark it **Ready to train** |
+| 5 | Train › Test a finished run | Test plain SDXL. Once per style. |
+| 6 | Train › Train | Choose a config, a version and a test set, then start. It trains, tests, scores and makes the report by itself. |
+| 7 | Report | See the scores of every job. Download the adapter, the HTML report (to judge the pictures by eye) or the CSV. |
+| 8 | Playground | Try your own images and compare adapters |
+| End | Train › Test a finished run | Run the holdout set once, on the best run, to check for overfitting |
 
 The home page always tells you what to do next.
 
 **Can I close it while it trains?** You can close the browser. If you stop the program too, the job on the training server keeps running, and Studio picks it up when you open it again. The next jobs in the queue wait until then.
+
+## Folders, versions and test sets
+
+- An image is in one folder, or in none. New images have no folder until you choose one.
+- A photo in a test folder cannot be in any other folder, and versions never use it. So the model is never tested on a photo it was trained on.
+- Pick test photos **before** the first training. A photo that a run has trained on cannot become a test image.
+- You can edit a version until a run uses it. Then it is locked, but you can still copy it, change its status and note, or delete it.
+- Deleting a version never deletes original photos. **Delete images** in Folders does delete them, and you cannot undo that.
+- The caption of a test image is its test prompt. Studio makes yes/no questions from it. You can edit them as a list or as JSON. `depends_on` holds the number of the question that must be yes first.
 
 ## Captions
 
@@ -80,11 +90,11 @@ The format is `furniture, color material part, color material part, ...`
 nightstand, dark wood body, gold metal handles
 ```
 
-The style name is added to the front during training. The words you can use are in [`configs/vocab.yaml`](configs/vocab.yaml). You get a warning for other words, but you can still use them.
+The style name is added to the front during training and testing. The words you can use are in [`configs/vocab.yaml`](configs/vocab.yaml). You get a warning for other words, but you can still use them.
 
 ## Training profiles
 
-One file in `profiles/` is one set of values. You can edit it on the Train page and save it under a new name. Change one value at a time, so you know what made it better.
+One file in `profiles/` is one set of values (the "Config file" on the Train page). You can edit it there, save it, or save it under a new name. Each run keeps the exact config it used, and the report shows it. Change one value at a time, so you know what made it better.
 
 | Value | Meaning |
 |---|---|
@@ -95,22 +105,32 @@ One file in `profiles/` is one set of values. You can edit it on the Train page 
 | `mask.outside_weight` | How much the area outside the box counts |
 | `advanced` | Any other OneTrainer setting |
 
+**Start from:** a run can train an old adapter further. The new run has its own adapter, and the old one does not change. The rank and alpha come from the old adapter.
+
 ## How the score works
+
+| Score | What it says | Better |
+|---|---|---|
+| Prompt match | Share of Qwen's yes/no questions answered with yes. The main score. | Higher |
+| SSIM | How much the room outside the box looks the same as the original | Higher |
+| LPIPS | How different the room outside the box looks to a person | Lower |
 
 Qwen answers yes/no questions about each image, for example "Are the nightstand handles gold?". The score is the share of yes answers. If the main question is no (for example, there is no nightstand in the image), all its follow-up questions count as no.
 
-- One style uses 48 prompts (40 shared + 8 for that style) × 3 seeds = 144 images. A quick test uses 48 images.
-- Only compare runs with the same **Test set** code on the Report page. The code changes if you change the prompts, room images, number of steps or Qwen model.
+- A full test makes 1 picture per seed for each test image (3 seeds: 42, 123, 2024). A quick test uses only the first seed. You can change the seeds on the Train page.
+- Only compare jobs with the same **test code** on the Report page. The code changes if you change the test images, questions, seeds, number of steps or Qwen model.
+- Scores do not see everything, so look at the pictures in the HTML report too.
 
 ## Where files are
 
 ```
-configs/            all settings: servers, studio, vocab, profiles, eval (test prompts)
+configs/            all settings: servers, studio, vocab, profiles
 examples/           example data (original)
 workspace/          your real data. Not in git, so back it up yourself.
 ├── data/raw        original photos
 ├── data/versions   each dataset version
-└── runs/003-name/  adapter, profile used, score, report.html
+├── tests/          each test set
+└── runs/003-name/  adapter, profile used, scores, pictures
 workspace-example/  a copy of the example you have played with. Safe to delete.
 ```
 
@@ -183,13 +203,13 @@ Discord messages: put a webhook in `.env` (see `.env.example`).
 | Command | What it does |
 |---|---|
 | `uv run sozo studio` | Open the web page |
-| `uv run sozo train <profile> [--data v001] [--quick]` | Train, then test |
+| `uv run sozo train <profile> [--data v001] [--from <run>] [--quick]` | Train, then test |
 | `uv run sozo baseline <style>` | Test plain SDXL |
-| `uv run sozo test <run> [--holdout]` | Test a run again |
+| `uv run sozo test <run> [--test-set <name>]` | Test a run again, or with another test set |
 | `uv run sozo runs` | List all runs |
 | `uv run sozo server list / check / setup / use` | Manage training servers |
 
-Add `--example` at the end to use the example data.
+`train`, `baseline` and `test` also take `--test-set` and `--seeds 42,123,2024`. Add `--example` at the end to use the example data.
 
 ## When something goes wrong
 
@@ -198,5 +218,6 @@ Add `--example` at the end to use the example data.
 | Cannot connect to the training server | Try `ssh` to it from WSL first. If that fails, check the key, the VPN or the university network. |
 | CUDA out of memory | Lower `batch_size` to 1 or use `optimizer: ADAMW_8BIT`, and check if someone else is using the GPU |
 | Cannot reach Ollama | Run `ollama serve` |
+| "SSIM and LPIPS could not be measured" | Run `uv run sozo server setup` again. It installs the parts that are missing. |
 | A job failed | On the Train page, choose the job to see its log. Fix the problem, then click **Run again**. Finished images are kept. |
 | Port 7860 is in use | Add `--port 7861` |

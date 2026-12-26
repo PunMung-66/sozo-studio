@@ -1,16 +1,19 @@
 import json
+from pathlib import Path
 
 import pytest
 
 from sozo.config import ROOT, SozoError, read_yaml
 from sozo.vocab import Vocab
 
+HERE = Path(__file__).parent
+
 V = Vocab(read_yaml(ROOT / "configs/vocab.yaml"))
 
 
 def prompts():
     for name in ("test_set", "holdout_set"):
-        yield from json.loads((ROOT / f"configs/eval/{name}.json").read_text())
+        yield from json.loads((HERE / f"old_prompts/{name}.json").read_text())
 
 
 def test_every_prompt_follows_the_vocabulary():
@@ -25,12 +28,6 @@ def test_tag_prompts_read_back_to_their_attributes():
             attrs, warnings = V.parse(p["furniture"], p["prompt"])
             assert (attrs, warnings) == (p["attributes"], []), p["prompt_id"]
             assert V.caption(p["furniture"], attrs) == p["prompt"]
-
-
-def test_holdout_does_not_repeat_test():
-    a = {p["prompt"] for p in prompts() if not p["prompt_id"].startswith("h_")}
-    b = {p["prompt"] for p in prompts() if p["prompt_id"].startswith("h_")}
-    assert not a & b
 
 
 @pytest.mark.parametrize("text,word", [

@@ -1,0 +1,55 @@
+{
+  "name": "test demo",
+  "use": "test",
+  "created": "2026-12-26 18:09:52",
+  "images": [
+    {
+      "image": "0006",
+      "caption": "coffee table, brown top, dark wood legs",
+      "questions": [
+        {
+          "id": 1,
+          "type": "furniture",
+          "part": null,
+          "value": "coffee table",
+          "text": "Is there a coffee table in the image?",
+          "depends_on": []
+        },
+        {
+          "id": 2,
+          "type": "color",
+          "part": "top",
+          "value": "brown",
+          "text": "Is the coffee table top brown?",
+          "depends_on": [
+            1
+          ]
+        },
+        {
+          "id": 3,
+          "type": "material",
+          "part": "legs",
+          "value": "dark wood",
+          "text": "Are the coffee table legs made of dark wood?",
+          "depends_on": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "image": "0007",
+      "caption": "sofa, orange fabric body",
+      "questions": [
+        {
+          "id": 1,
+          "type": "furniture",
+          "part": null,
+          "value": "sofa",
+          "text": "Is there a sofa in the image?",
+          "depends_on": []
+        }
+      ]
+    }
+  ]
+}

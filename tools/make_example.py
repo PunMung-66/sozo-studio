@@ -9,9 +9,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from sozo import evalset
 from sozo.config import ROOT, Workspace
 from sozo.dataset import Dataset
+from sozo.testsets import TestSets
 
 DEMO = ROOT / "examples/demo"
 
@@ -73,24 +73,36 @@ def main():
             photos[draw.__name__] = Path(tmp) / f"{draw.__name__}.jpg"
             im.save(photos[draw.__name__], quality=92)
         root.mkdir()
-        for name in ("vocab.yaml", "eval", "profiles"):
+        for name in ("vocab.yaml", "profiles"):
             src = DEMO / name
             (shutil.copytree if src.is_dir() else shutil.copyfile)(src, root / name)
         ws = Workspace(root)
         ds = Dataset(ws)
+        first = {}                  # one photo can teach more than one piece of furniture
+        ds.create_folder("bedroom")
+        ds.create_folder("lounge")
+        ds.create_folder("test photos", "test")
         for photo, furniture, box, caption in (
                 ("bedroom", "bed", (55, 395, 585, 915), "bed, beige frame, beige fabric headboard, white fabric bedding"),
                 ("bedroom", "nightstand", (645, 675, 855, 905), "nightstand, dark wood body"),
                 ("bedroom", "lamp", (680, 495, 820, 685), "lamp, beige fabric shade"),
                 ("lounge", "sofa", (215, 475, 815, 785), "sofa, gray fabric body, brown fabric pillows"),
-                ("lounge", "lamp", None, "")):
-            item = ds.import_photo(photos[photo], "demo", furniture)
+                ("lounge", "lamp", None, ""),
+                ("livingroom", "coffee table", (165, 685, 865, 955), "coffee table, brown top, dark wood legs"),
+                ("livingroom", "sofa", (515, 375, 985, 645), "sofa, orange fabric body")):
+            if photo in first:
+                item = ds.copy_for(first[photo], furniture)
+            else:
+                item = ds.import_photo(photos[photo], "demo", furniture, batch="2025-01-01 00:00:00")
+                first[photo] = item["id"]
             if box:
                 ds.set_box(item["id"], list(box))
                 ds.set_caption(item["id"], caption, approve=True)
-        ds.create_version("First 4 images, drawn examples")
-        evalset.set_room(ws, "livingroom.png", photos["livingroom"])
-        evalset.set_room_box(ws, "livingroom.png", [165, 685, 865, 955])
+        for folder, ids in (("bedroom", ["0001", "0002", "0003"]), ("lounge", ["0004", "0005"]), ("test photos", ["0006", "0007"])):
+            ds.move(ids, folder)
+        ds.create_version("First 4 images, drawn examples", ["bedroom", "lounge"], status="ready")
+        sets = TestSets(ws)
+        sets.add(sets.create("test demo")["key"], ["0006", "0007"])
         shutil.rmtree(DEMO)
         shutil.copytree(root, DEMO)
 

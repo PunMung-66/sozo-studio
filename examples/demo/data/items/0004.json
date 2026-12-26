@@ -1,13 +1,15 @@
 {
-  "id": "0004-sofa",
+  "id": "0004",
   "source": "lounge.jpg",
-  "raw": "raw/0004-sofa.jpg",
+  "raw": "raw/0004.jpg",
   "raw_size": [
     1024,
     1024
   ],
+  "batch": "2025-01-01 00:00:00",
   "style": "demo",
   "furniture": "sofa",
+  "folder": "lounge",
   "crop": {
     "position": 0.5,
     "zoom": 1.0
@@ -24,6 +26,6 @@
   "caption": "sofa, gray fabric body, brown fabric pillows",
   "draft": "",
   "approved": true,
-  "created": "2026-12-26 15:40:43",
-  "updated": "2026-12-26 15:40:44"
+  "created": "2026-12-26 18:09:52",
+  "updated": "2026-12-26 18:09:52"
 }

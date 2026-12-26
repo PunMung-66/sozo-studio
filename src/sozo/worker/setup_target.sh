@@ -28,6 +28,6 @@ fi
 echo "== CUDA $cuda, using package set $extra"
 
 [ -x venv/bin/python ] || uv venv -p 3.13 venv
-uv pip install -p venv --index-strategy unsafe-best-match --extra-index-url "$index" -e "OneTrainer[$extra]" "peft>=0.17"
-venv/bin/python -c "import torch, diffusers, peft; print('torch', torch.__version__, 'GPU:', torch.cuda.is_available()); assert torch.cuda.is_available(), 'torch cannot see the GPU'"
+uv pip install -p venv --index-strategy unsafe-best-match --extra-index-url "$index" -e "OneTrainer[$extra]" "peft>=0.17" "lpips>=0.1.4" "scikit-image>=0.24" "kernels>=0.12,<0.13"
+venv/bin/python -c "import torch, diffusers, peft, lpips, skimage; print('torch', torch.__version__, 'GPU:', torch.cuda.is_available()); assert torch.cuda.is_available(), 'torch cannot see the GPU'"
 echo "== Done. The first training run will also download the SDXL model (several GB)."

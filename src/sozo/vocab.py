@@ -112,9 +112,7 @@ class Vocab:
                 add("material", part, a["material"], f"{be} {subject} made of {a['material']}?", [parent])
         return qs
 
-    def style_group(self, style: str, prompt_style: str, answer: dict) -> str | None:
-        if prompt_style != "all":
-            return "Prompts for this style" if prompt_style == style else None
+    def style_group(self, style: str, answer: dict) -> str | None:
         if style not in self.styles or answer["type"] not in ("color", "material"):
             return None
         common = self.styles[style]["colors" if answer["type"] == "color" else "materials"]

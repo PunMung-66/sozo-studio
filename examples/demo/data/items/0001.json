@@ -1,13 +1,15 @@
 {
-  "id": "0001-bed",
+  "id": "0001",
   "source": "bedroom.jpg",
-  "raw": "raw/0001-bed.jpg",
+  "raw": "raw/0001.jpg",
   "raw_size": [
     1024,
     1024
   ],
+  "batch": "2025-01-01 00:00:00",
   "style": "demo",
   "furniture": "bed",
+  "folder": "bedroom",
   "crop": {
     "position": 0.5,
     "zoom": 1.0
@@ -24,6 +26,6 @@
   "caption": "bed, beige frame, beige fabric headboard, white fabric bedding",
   "draft": "",
   "approved": true,
-  "created": "2026-12-26 15:40:43",
-  "updated": "2026-12-26 15:40:43"
+  "created": "2026-12-26 18:09:52",
+  "updated": "2026-12-26 18:09:52"
 }

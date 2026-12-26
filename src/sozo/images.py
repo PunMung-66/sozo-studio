@@ -33,14 +33,29 @@ def open_photo(path: str | Path) -> Image.Image:
     return im.convert("RGB")
 
 
-def crop_square(im: Image.Image, size: int, position: float = 0.5, zoom: float = 1.0) -> Image.Image:
+def _crop_box(im: Image.Image, position: float, zoom: float) -> tuple[float, float, float, float]:
     """position 0 = left/top, 1 = right/bottom; zoom 1 = as wide as the photo allows"""
     side = min(im.size) / max(1.0, zoom)
     if im.width >= im.height:
         x, y = (im.width - side) * position, (im.height - side) * 0.5
     else:
         x, y = (im.width - side) * 0.5, (im.height - side) * position
-    return im.resize((size, size), Image.LANCZOS, box=(x, y, x + side, y + side))
+    return x, y, x + side, y + side
+
+
+def crop_square(im: Image.Image, size: int, position: float = 0.5, zoom: float = 1.0) -> Image.Image:
+    return im.resize((size, size), Image.LANCZOS, box=_crop_box(im, position, zoom))
+
+
+def crop_preview(im: Image.Image, position: float, zoom: float) -> Image.Image:
+    """The whole photo, with the part that will be cut off made dark"""
+    small = im.copy()
+    small.thumbnail((900, 900))
+    box = tuple(round(v) for v in _crop_box(small, position, zoom))
+    out = Image.blend(small, Image.new("RGB", small.size, "black"), 0.6)
+    out.paste(small.crop(box), box[:2])
+    ImageDraw.Draw(out).rectangle((box[0], box[1], box[2] - 1, box[3] - 1), outline=(249, 115, 22), width=4)
+    return out
 
 
 def box_mask(size: tuple[int, int], box) -> Image.Image:

@@ -1,0 +1,31 @@
+{
+  "id": "0007",
+  "source": "livingroom.jpg",
+  "raw": "raw/0006.jpg",
+  "raw_size": [
+    1024,
+    1024
+  ],
+  "batch": "2025-01-01 00:00:00",
+  "style": "demo",
+  "furniture": "sofa",
+  "folder": "test photos",
+  "crop": {
+    "position": 0.5,
+    "zoom": 1.0
+  },
+  "image": "objects/d1/d18f949437e2354b8ffb1f90da595e23.png",
+  "dhash": "707075652758d496",
+  "mask": "objects/c7/c79a4e3ca36282dc5539fcff0dcee403.png",
+  "box": [
+    515,
+    375,
+    985,
+    645
+  ],
+  "caption": "sofa, orange fabric body",
+  "draft": "",
+  "approved": true,
+  "created": "2026-12-26 18:09:52",
+  "updated": "2026-12-26 18:09:52"
+}

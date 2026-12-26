@@ -1,65 +1,212 @@
 import pytest
 from PIL import Image
 
-from sozo.config import SozoError
-from sozo.dataset import Dataset, stage
-from sozo.images import clean_box, crop_square, load_object, mask_box
+from sozo.config import SozoError, read_json
+from sozo.dataset import NO_FOLDER, Dataset, stage
+from sozo.images import clean_box, crop_preview, crop_square, load_object, mask_box
+from sozo.runs import Runs
+
+
+def picture(path, size, color="red", at=0.0):
+    im = Image.new("RGB", size, "white")
+    im.paste(color, (int(size[0] * at), 0, int(size[0] * (at + 0.2)), size[1]))
+    im.save(path, exif=Image.Exif())
+    return path
 
 
 @pytest.fixture
 def photo(tmp_path):
-    im = Image.new("RGB", (2000, 1200), "white")
-    im.paste("red", (0, 0, 400, 1200))
-    exif = Image.Exif()
-    im.save(tmp_path / "rööm.jpg", exif=exif)
-    return tmp_path / "rööm.jpg"
+    return picture(tmp_path / "rööm.jpg", (2000, 1200))
 
 
-def test_photo_goes_from_raw_to_a_version(ws, photo):
-    ds = Dataset(ws)
-    item = ds.import_photo(photo, "demo", "nightstand")
-    assert load_object(ws, item["image"]).size == (1024, 1024) and stage(item) == "mask"
+@pytest.fixture
+def ds(ws):
+    return Dataset(ws)
+
+
+def approved(ds, path, folder=None):
+    item = ds.import_photo(path, "demo")
+    ds.set_box(item["id"], [100, 200, 300, 400])
+    ds.set_caption(item["id"], "nightstand, dark wood body", approve=True, furniture="nightstand")
+    if folder:
+        ds.move([item["id"]], folder)
+    return ds.get(item["id"])
+
+
+def train_on(ds, version="v001"):
+    return Runs(ds.ws).create_training(ds.ws.profile_path("demo").read_text(), "demo", version)
+
+
+def test_photo_goes_from_raw_to_a_version(ws, ds, photo):
+    item = ds.import_photo(photo, "demo")
+    assert load_object(ws, item["image"]).size == (1024, 1024) and stage(item) == "mask" and item["folder"] is None
     with pytest.raises(SozoError):
         ds.set_caption(item["id"], "nightstand, dark wood body", approve=True)
     item = ds.set_box(item["id"], [100, 200, 300, 400])
     assert mask_box(load_object(ws, item["mask"])) == [100, 200, 300, 400] and stage(item) == "caption"
-    assert stage(ds.set_caption(item["id"], " Nightstand,  dark wood BODY ")) == "review"
+    with pytest.raises(SozoError):          # no furniture chosen yet
+        ds.set_caption(item["id"], "nightstand, dark wood body", approve=True)
+    assert stage(ds.set_caption(item["id"], " Nightstand,  dark wood BODY ", furniture="nightstand")) == "review"
     assert stage(ds.set_caption(item["id"], "nightstand, dark wood body", approve=True)) == "ready"
-    v = ds.create_version("more")
-    assert v["name"] == "v002" and len(v["items"]) == 5
-    assert ds.diff("v001", "v002")["added"] == [item["id"]]
-    with pytest.raises(SozoError):
-        ds.create_version("same again")
+    v = ds.create_version("more", ["bedroom", NO_FOLDER], ["0002"], "ready")
+    assert v["name"] == "v002" and [i["id"] for i in v["items"]] == ["0001", "0003", item["id"]]
 
 
-def test_changing_the_crop_drops_the_old_mask(ws, photo):
-    ds = Dataset(ws)
-    item = ds.set_box(ds.import_photo(photo, "demo", "lamp")["id"], [0, 0, 100, 100])
+@pytest.mark.parametrize("size,words", [((2000, 2000), []), ((1600, 1200), []), ((1600, 1000), ["38% is cut off", "a little small"]),
+                                        ((640, 640), ["too small"]), ((1000, 1000), ["a little small"])])
+def test_every_size_becomes_1024_and_only_problems_are_listed(ws, ds, tmp_path, size, words):
+    item = ds.import_photo(picture(tmp_path / "a.png", size), "demo", batch="z")
+    assert load_object(ws, item["image"]).size == (1024, 1024)
+    alerts, newest = ds.size_alerts()
+    assert newest == 1 and len(alerts) == len(words)
+    assert all(any(w in text for _, text in alerts) for w in words)
+
+
+def test_saving_the_part_to_keep_clears_the_cut_alert(ds, tmp_path):
+    item = ds.import_photo(picture(tmp_path / "a.png", (3000, 1500)), "demo", batch="z")
+    assert "50% is cut off" in ds.size_alerts()[0][0][1]
+    ds.recrop(item["id"], 0.5, 1.0)
+    assert ds.size_alerts() == ([], 1)
+
+
+def test_changing_the_crop_drops_the_old_mask(ws, ds, photo):
+    item = ds.set_box(ds.import_photo(photo, "demo")["id"], [0, 0, 100, 100])
     assert ds.recrop(item["id"], 0.0, 1.0)["mask"] is None
     assert load_object(ws, ds.get(item["id"])["image"]).getpixel((5, 5))[1] < 60       # the red strip on the left shows
 
 
-def test_old_versions_do_not_change_and_can_come_back(ws):
-    ds = Dataset(ws)
-    before = ds.version("v001")
-    ds.delete("0001-bed")
-    ds.set_caption("0002-nightstand", "nightstand, black body", approve=True)
-    assert ds.version("v001") == before
-    ds.create_version()
-    ds.restore("v001")
-    assert ds.get("0001-bed")["approved"] and ds.get("0002-nightstand")["caption"] == "nightstand, dark wood body"
+# ------------------------------------------------ folders
+def test_folders_hold_move_and_let_go(ds, photo):
+    item = ds.import_photo(photo, "demo")
+    ds.create_folder("nightstand")
+    ds.move([item["id"]], "nightstand")
+    assert ds.get(item["id"])["folder"] == ds.get(item["id"])["furniture"] == "nightstand"
+    assert ds.rename_folder("nightstand", "Tables") == "Tables" and ds.get(item["id"])["folder"] == "Tables"
+    assert ds.rename_folder("Tables", "Tables") == "Tables"
+    ds.delete_folder("Tables")
+    assert ds.get(item["id"])["folder"] is None and "Tables" not in ds.folders()
+    for bad in ("", "Bedroom", "all images", NO_FOLDER):
+        with pytest.raises(SozoError):
+            ds.create_folder(bad)
+    with pytest.raises(SozoError):
+        ds.move([item["id"]], "nothing")
+
+
+def test_a_test_photo_is_in_no_other_folder(ds, tmp_path):
+    a = ds.import_photo(picture(tmp_path / "a.png", (1200, 1200)), "demo")
+    b = ds.import_photo(picture(tmp_path / "b.jpg", (900, 900)), "demo")        # the same picture in another size
+    with pytest.raises(SozoError, match="same photo"):
+        ds.move([a["id"]], "test photos")
+    ds.move([a["id"], b["id"]], "test photos")
+    with pytest.raises(SozoError, match="same photo"):
+        ds.move([a["id"]], "bedroom")
+    ds.create_folder("other test", "test")
+    with pytest.raises(SozoError, match="same photo"):
+        ds.move([a["id"]], "other test")
+    c = ds.import_photo(tmp_path / "a.png", "demo")
+    with pytest.raises(SozoError, match="same photo"):
+        ds.move([c["id"]], "lounge")
+    assert any("looks the same as" in text for _, text in ds.size_alerts()[0])
+
+
+def test_trained_images_cannot_become_test_images(ds):
+    ds.move(["0001", "0002", "0003"], "bedroom")
+    train_on(ds)
+    with pytest.raises(SozoError, match="already trained"):
+        ds.move(["0001", "0002", "0003"], "test photos")
+    ds.create_version("other", ["bedroom"])
+    ds.delete_version("v001")       # the run remembers its images even now
+    with pytest.raises(SozoError, match="already trained"):
+        ds.move(["0004", "0005"], "test photos")
+
+
+def test_moving_to_a_test_folder_leaves_unused_versions(ds):
+    assert ds.move(["0004", "0005"], "test photos") == ["v001"]
+    assert [i["id"] for i in ds.version("v001")["items"]] == ["0001", "0002", "0003"]
+
+
+def test_image_in_a_test_set_cannot_leave_or_be_deleted(ds):
+    for act in (lambda: ds.move(["0006", "0007"], "bedroom"), lambda: ds.delete_images(["0006"]), lambda: ds.delete_folder("test photos")):
+        with pytest.raises(SozoError, match="test set"):
+            act()
+
+
+# ------------------------------------------------ versions
+def test_version_can_change_until_a_run_uses_it(ds):
+    v = ds.save_version("v001", ["bedroom"], ["0002"], "no", "wrong masks")
+    assert [i["id"] for i in v["items"]] == ["0001", "0003"] and v["status"] == "no"
+    ds.save_version("v001", ["bedroom"], [], "ready", "")
+    train_on(ds)
+    before = ds.version("v001")["items"]
+    v = ds.save_version("v001", ["lounge"], [], "no", "used, but bad")
+    assert v["items"] == before and v["status"] == "no" and v["note"] == "used, but bad"
+    copy = ds.copy_version("v001")
+    assert copy["name"] == "v002" and copy["status"] == "draft" and copy["items"] == before
+    assert len(ds.save_version("v002", ["lounge"], [], "draft", "")["items"]) == 1
+
+
+def test_versions_do_not_change_when_an_image_does(ds):
+    before = ds.version("v001")["items"]
+    ds.set_caption("0002", "nightstand, black body", approve=True)
+    assert ds.version("v001")["items"] == before
+
+
+def test_only_good_versions_are_ready(ds):
+    with pytest.raises(SozoError, match="no images"):
+        ds.create_version("", [], status="ready")
+    assert not ds.create_version("", ["test photos"])["items"]
+    with pytest.raises(SozoError):
+        ds.create_version("", ["bedroom"], status="great")
+
+
+def test_deleting_a_version_frees_only_what_nothing_else_uses(ws, ds):
+    old = ds.get("0001")
+    ds.set_box("0001", [10, 10, 500, 500])
+    files, freed = ds.delete_version("v001")
+    assert files == {old["mask"]} and freed > 0 and not (ws.data / old["mask"]).exists()
+    assert (ws.data / old["image"]).exists() and (ws.data / old["raw"]).exists()
+    assert ds.create_version("", ["bedroom"])["name"] == "v002"        # the number v001 is not used again
+
+
+def test_deleting_an_image_deletes_the_original_but_versions_keep_theirs(ws, ds, photo):
+    item = approved(ds, photo, "bedroom")
+    ds.create_version("", ["bedroom"])
+    size = ds.images_size([item["id"]])
+    assert ds.delete_images([item["id"]]) == size == photo.stat().st_size
+    assert not (ws.data / item["raw"]).exists() and (ws.data / item["image"]).exists()
+    kept, _ = ds.version_files("v002")
+    assert kept == {item["image"], item["mask"]}
+    ds.delete_version("v002")
+    assert not (ws.data / item["image"]).exists()
+    assert int(ds.import_photo(photo, "demo")["id"]) == int(item["id"]) + 1       # numbers are not used again
+
+
+def test_two_items_from_one_photo_share_the_original(ws, ds, photo):
+    item = approved(ds, photo)
+    other = ds.copy_for(item["id"], "lamp")
+    ds.delete_images([item["id"]])
+    assert (ws.data / other["raw"]).exists() and (ws.data / other["image"]).exists()
+
+
+def test_data_from_the_older_studio_still_opens(ws, ds):
+    p = ws.data / "versions/v001.json"
+    v = read_json(p)
+    p.write_text(__import__("json").dumps({k: v[k] for k in ("name", "note", "created", "items")}))
+    assert ds.version("v001")["status"] == "ready"
 
 
 def test_portrait_crop_and_box_order():
     im = Image.new("RGB", (100, 300), "white")
     im.paste("blue", (0, 200, 100, 300))
     assert crop_square(im, 50, 1.0).getpixel((25, 25)) == (0, 0, 255)
+    dim = crop_preview(im, 1.0, 1.0)
+    assert dim.getpixel((dim.width // 2, 5)) != (255, 255, 255) and dim.getpixel((dim.width // 2, dim.height - 20)) == (0, 0, 255)
     assert clean_box((300, 400), (100, 50), 1024) == [100, 50, 300, 400]
     with pytest.raises(SozoError):
         clean_box((1, 1), (3, 3), 1024)
 
 
-def test_bad_file(ws, tmp_path):
+def test_bad_file(ds, tmp_path):
     (tmp_path / "x.jpg").write_text("not an image")
     with pytest.raises(SozoError):
-        Dataset(ws).import_photo(tmp_path / "x.jpg", "demo", "bed")
+        ds.import_photo(tmp_path / "x.jpg", "demo")

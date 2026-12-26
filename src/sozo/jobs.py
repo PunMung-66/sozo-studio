@@ -15,13 +15,14 @@ from pathlib import Path
 
 import httpx
 
-from . import evalset, report, scoring
+from . import report, scoring, testsets
 from .config import SozoError, Workspace, read_json, write_json, write_text
 from .dataset import Dataset, now
 from .images import save_object, sha256
 from .qwen import Qwen
 from .remote import Offline, Target
 from .runs import Runs, training_items, training_payload
+from .testsets import TestSets, parse_seeds
 
 KINDS = {"train": "Train", "generate": "Generate test images", "score": "Score", "play": "Playground"}
 STATUS = {"queued": "Waiting", "running": "Running", "done": "Done", "failed": "Failed", "cancelled": "Cancelled", "skipped": "Skipped"}
@@ -72,15 +73,23 @@ class Queue:
         return job
 
     # ------------------------------------------------ add jobs
-    def add_test(self, run: dict, which: str = "test", quick: bool = False, target: str | None = None, after: str | None = None) -> list[dict]:
+    def add_test(self, run: dict, test_set: str, quick: bool = False, seeds: str | list = "", target: str | None = None,
+                 after: str | None = None) -> list[dict]:
+        """A full test makes one picture per seed for every test image. A quick test uses only the first seed."""
         target, _ = self.ws.server(target)
-        gen = self._add("generate", target, after, run=run["id"], set=which, quick=quick)
-        return [gen, self._add("score", None, gen["id"], run=run["id"], set=which, quick=quick)]
+        name = TestSets(self.ws).get(test_set)["name"]
+        seeds = parse_seeds(seeds, self.ws.studio["generation"]["seeds"])
+        what = {"run": run["id"], "set": test_set, "set_name": name, "key": test_set + ("-quick" if quick else ""), "quick": quick,
+                "seeds": seeds[:1] if quick else seeds}
+        gen = self._add("generate", target, after, **what)
+        return [gen, self._add("score", None, gen["id"], **what)]
 
-    def add_training(self, run: dict, test: str = "full", target: str | None = None) -> list[dict]:
+    def add_training(self, run: dict, test_set: str = "", quick: bool = False, seeds: str | list = "", target: str | None = None) -> list[dict]:
+        """test_set = '' trains without a test"""
         target, _ = self.ws.server(target)
+        parse_seeds(seeds, [])
         job = self._add("train", target, run=run["id"])
-        return [job] + (self.add_test(run, "test", test == "quick", target, job["id"]) if test != "none" else [])
+        return [job] + (self.add_test(run, test_set, quick, seeds, target, job["id"]) if test_set else [])
 
     def add_play(self, image, mask, prompt: str, style: str, adapters: list[str], seeds: list[int], scale: float = 1.0) -> dict:
         if not (prompt.strip() and adapters and seeds):
@@ -195,7 +204,7 @@ class Queue:
         self._run_status(job, "done")
         log(f"Done: {name}")
         if job["kind"] in ("train", "score"):
-            result = Runs(self.ws).get(job["run"]).get(job.get("set", "")) or {}
+            result = Runs(self.ws).get(job["run"])["tests"].get(job.get("key", "")) or {}
             notify(f"✅ {name} done" + (f", score {result['score']}%" if result else ""))
 
     # ------------------------------------------------ each kind of job
@@ -245,6 +254,9 @@ class Queue:
         def prepare(t: Target) -> dict:
             payload, files = training_payload(self.ws, run, t.cfg)
             t.push_objects(self.ws.data, files)
+            if run.get("start_from"):
+                old = runs.adapter(runs.get(run["start_from"]))
+                payload["config"]["lora_model_name"] = "{STORE}/" + t.push_adapter(old, sha256(old))
             return payload
 
         target = self._remote(job, stop, prepare)
@@ -262,34 +274,36 @@ class Queue:
 
     def _do_generate(self, job: dict, stop) -> bool | None:
         runs = Runs(self.ws)
-        run, folder = runs.get(job["run"]), runs.dir(job["run"]) / job["set"]
+        run, folder = runs.get(job["run"]), runs.test_dir(job["run"], job["key"])
         adapter = runs.adapter(run)
         gen = self.ws.studio["generation"]
-        seeds = gen["seeds"][:1] if job["quick"] else gen["seeds"]
-        tasks = evalset.plan(self.ws, job["set"], run["style"], seeds, "run" if adapter else None)
-        mark = evalset.fingerprint(self.ws, [{**t, "adapter": None} for t in tasks])
+        tasks = testsets.plan(self.ws, job["set"], run["style"], job["seeds"], "run" if adapter else None)
+        mark = testsets.fingerprint(self.ws, tasks)
         if folder.exists() and read_json(folder / "mark.json") != mark:     # tested again under other conditions: keep the old results
-            folder.rename(folder.with_name(f"{job['set']}-old-{time.strftime('%Y%m%d-%H%M%S')}"))
+            old = f"{job['key']}-old-{time.strftime('%Y%m%d-%H%M%S')}"
+            folder.rename(folder.with_name(old))
+            runs.rename_test(run["id"], job["key"], old)
         write_json(folder / "tasks.json", tasks)
         write_json(folder / "mark.json", mark)
 
         def prepare(t: Target) -> dict:
-            t.push_objects(self.ws.data, [x["image"] for x in tasks])
+            t.push_objects(self.ws.data, [x[k] for x in tasks for k in ("image", "mask")])
             adapters = {}
             if adapter:
                 adapters["run"] = {"path": t.push_adapter(adapter, sha256(adapter)), "scale": 1.0}
-            keep = ("id", "image", "box", "prompt", "seed", "adapter")
-            return {"kind": "generate", "generation": gen, "adapters": adapters, "tasks": [{k: x[k] for k in keep} for x in tasks]}
+            keep = ("id", "image", "mask", "prompt", "seed", "adapter")
+            return {"kind": "generate", "generation": gen, "metrics": True, "adapters": adapters, "tasks": [{k: x[k] for k in keep} for x in tasks]}
 
         target = self._remote(job, stop, prepare)
         if target is None:
             return False
         self.update(job["id"], stage="Getting the images")
         target.pull(job["id"], "out/images/", folder / "images")
+        target.pull(job["id"], "out/metrics.json", folder)
 
     def _do_score(self, job: dict, stop) -> bool | None:
         runs = Runs(self.ws)
-        run, folder = runs.get(job["run"]), runs.dir(job["run"]) / job["set"]
+        run, folder = runs.get(job["run"]), runs.test_dir(job["run"], job["key"])
         if problem := Qwen(self.ws).problem():
             raise SozoError(problem)
         flag = self.root / f"{job['id']}.cancel"
@@ -307,10 +321,15 @@ class Queue:
         if stop.is_set():
             return False
         s = scoring.score(self.ws, folder, run["style"])
-        runs.update(run["id"], **{job["set"]: {
-            "score": s["score"], "best_of_seeds": s["best_of_seeds"], "images": s["images"], "quick": job["quick"],
-            "fake": Qwen(self.ws).fake, "fingerprint": read_json(folder / "mark.json"), "time": now()}})
-        report.write(self.ws, run["id"])
+        try:
+            use = TestSets(self.ws).get(job["set"])["use"]
+        except SozoError:       # the set was deleted while this ran
+            use = "test"
+        runs.set_test(run["id"], job["key"], {
+            "set": job["set"], "name": job["set_name"], "use": use, "folder": f"tests/{job['key']}", "quick": job["quick"], "seeds": job["seeds"],
+            **{k: s[k] for k in ("score", "ssim", "lpips", "metrics_error", "best_of_seeds", "rooms", "images")},
+            "fake": Qwen(self.ws).fake, "fingerprint": read_json(folder / "mark.json"), "time": now()})
+        report.write(self.ws, run["id"], job["key"])
 
     def _do_play(self, job: dict, stop) -> bool | None:
         runs = Runs(self.ws)
@@ -339,30 +358,33 @@ class Queue:
 
 
 # ---------------------------------------------------- checks before training
-def preflight(ws: Workspace, profile: dict, version: str, test: str = "full") -> tuple[list[str], list[str]]:
+def preflight(ws: Workspace, profile: dict, version: str, test_set: str = "", start_from: str = "") -> tuple[list[str], list[str]]:
     """(problems to fix first, warnings)"""
     from .vocab import Vocab
     stops, warns = [], []
-    ds, vocab, rooms = Dataset(ws), Vocab.load(ws), evalset.rooms(ws)
+    ds, vocab = Dataset(ws), Vocab.load(ws)
     try:
+        if ds.version(version)["status"] != "ready":
+            raise SozoError(f"{version} is not marked \"Ready to train\". Change it on the Dataset page, Versions tab.")
         items = training_items(ws, version, profile["style"])
+        if start_from:
+            runs = Runs(ws)
+            if runs.match_adapter(profile, start_from)["lora"] != profile["lora"]:
+                warns.append(f"lora.rank and lora.alpha will be the same as in {start_from}: {runs.get(start_from)['profile']['lora']}")
     except SozoError as exc:
         return [str(exc)], []
     if len(items) < 20:
         warns.append(f"There are only {len(items)} images in the style {profile['style']}, so the result will not be reliable yet")
-    same = {i["id"]: hits for i in items if (hits := ds.similar_to(i, rooms))}
-    if same:
-        stops.append("Some training images are the same as test images, so the score would be too high: " + ", ".join(f"{k} ~ {v[0]}" for k, v in same.items()))
+    try:
+        ds.check_items(items)
+    except SozoError as exc:
+        stops.append(str(exc))
     odd = [i["id"] for i in items if vocab.parse(i["furniture"], i["caption"])[1]]
     if odd:
         warns.append(f"Captions with words outside the word list: {len(odd)} ({', '.join(odd[:5])})")
-    left = [i for i in ds.items() if not i["approved"]]
-    if left:
-        warns.append(f"Images not approved yet, so not in this version: {len(left)}")
-    if test != "none":
-        if miss := evalset.missing_rooms(ws, profile["style"]):
-            stops.append(f"Test room images still missing: {len(miss)} ({', '.join(miss[:4])}{' ...' if len(miss) > 4 else ''}) "
-                         "Add them on the Dataset page, or choose no test.")
+    if test_set:
+        more = TestSets(ws).problems(test_set)
+        stops, warns = stops + more[0], warns + more[1]
         if problem := Qwen(ws).problem():
             warns.append(problem + " (You can train, but there will be no score until this is fixed.)")
     return stops, warns

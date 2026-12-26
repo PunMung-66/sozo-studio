@@ -82,7 +82,7 @@ def train(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
         raise SystemExit(f"OneTrainer not found at {ot}. Run `uv run sozo server setup` first.")
     out = job_dir / "out"
     build_dataset(job, store, job_dir / "dataset")
-    config = json.loads(json.dumps(job["config"]).replace("{JOB}", str(job_dir)))
+    config = json.loads(json.dumps(job["config"]).replace("{JOB}", str(job_dir)).replace("{STORE}", str(store)))
     write_json(job_dir / "onetrainer.json", config)
     progress("Loading the model", force=True)
     started = time.time()
@@ -171,11 +171,7 @@ def generate(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
                 current = t["adapter"]
                 print("adapter:", current or "none (baseline)", flush=True)
             room = Image.open(store / t["image"]).convert("RGB")
-            if t.get("mask"):
-                mask = Image.open(store / t["mask"]).convert("L")
-            else:
-                mask = Image.new("L", room.size, 0)
-                mask.paste(255, tuple(t["box"]))
+            mask = Image.open(store / t["mask"]).convert("L")
             img = pipe(prompt=t["prompt"], negative_prompt=g.get("negative_prompt") or None, image=room, mask_image=mask,
                        width=room.width, height=room.height, strength=g["strength"], num_inference_steps=g["steps"],
                        guidance_scale=g["guidance"],
@@ -185,8 +181,53 @@ def generate(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
             done += 1
             progress("Generating images", done, total)
             print(f"[{done}/{total}] {t['id']}", flush=True)
+        del pipe
+        if device == "cuda":
+            torch.cuda.empty_cache()
+    if job.get("metrics"):
+        write_json(job_dir / "out/metrics.json", measure_rooms(job["tasks"], images, store, progress))
     progress("Images done", done, total, force=True)
     write_json(job_dir / "out/info.json", {"seconds": round(time.time() - started), "gpu": gpu_info()})
+
+
+# ------------------------------------------------------------------ how well the room was kept
+def measure_rooms(tasks: list, images: Path, store: Path, progress: Progress) -> dict:
+    """SSIM and LPIPS of the area outside the mask (from the team's metrics.py). Returns {"images": {id: {ssim, lpips}}, "error": ""}
+
+    A problem here must not lose the generated images, so it is only written down.
+    """
+    try:
+        import lpips
+        import numpy as np
+        import torch
+        from PIL import Image
+        from skimage.metrics import structural_similarity
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        net = lpips.LPIPS(net="alex", spatial=True, verbose=False).to(device).eval()
+
+        def tensor(a):
+            return torch.from_numpy(np.array(a)).permute(2, 0, 1)[None].float().to(device) / 127.5 - 1
+
+        out = {}
+        for n, t in enumerate(tasks, 1):
+            made = Image.open(images / f"{t['id']}.png").convert("RGB")
+            room = np.asarray(Image.open(store / t["image"]).convert("RGB").resize(made.size, Image.LANCZOS))
+            mask = np.asarray(Image.open(store / t["mask"]).convert("L").resize(made.size, Image.NEAREST)) > 127
+            # put the original back inside the mask, so the new furniture does not count as a change of the room
+            outside = np.where(mask[..., None], room, np.asarray(made))
+            _, same = structural_similarity(room, outside, channel_axis=-1, data_range=255, full=True)
+            with torch.no_grad():
+                far = net(tensor(room), tensor(outside))[0, 0].cpu().numpy()
+            keep = ~mask
+            if keep.any():
+                out[t["id"]] = {"ssim": round(float(same.mean(-1)[keep].mean()), 4), "lpips": round(float(far[keep].mean()), 4)}
+            progress("Measuring the rooms (SSIM, LPIPS)", n, len(tasks))
+        return {"images": out, "error": ""}
+    except Exception as exc:
+        text = f"{type(exc).__name__}: {exc}"
+        print("SSIM and LPIPS could not be measured:", text, flush=True)
+        return {"images": {}, "error": text[:300]}
 
 
 def main() -> None:

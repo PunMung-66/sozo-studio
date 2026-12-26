@@ -13,7 +13,8 @@ when the score stops going up: run the holdout test once
 - [x] Dataset, Train, Playground, Report and home pages
 - [x] Send jobs to the training server over SSH. Change servers in one file. No Slurm.
 - [x] Train with OneTrainer, not our own training code
-- [x] Test prompts, word list and scoring moved over from the old autocheck
+- [x] Word list and scoring moved over from the old autocheck. SSIM and LPIPS outside the box come from the team's `metrics.py`. CLIP is not used.
+- [x] Folders, test folders, versions you can edit, named test sets, and training from an old adapter
 
 **Tested:** the whole path from starting a run to the report, using the real OneTrainer with a tiny SDXL model on CPU, both on one computer and over SSH. Qwen was a fake one.
 
@@ -29,26 +30,26 @@ when the score stops going up: run the holdout test once
 
 ## Phase 2: Test set and baseline
 
-- [ ] Add 12 room images on Dataset › Test images (3 rooms per kind of furniture). If you still have the old `datasets/testing` files, you can use those.
+- [ ] Add photos of rooms that you will **not** train on. Put them in folders of the type Test images, with a box and an approved caption. The old `datasets/testing` rooms work too.
+- [ ] Make one test set and one holdout set per style on Dataset › Test images, with different photos in each
+- [ ] Read the questions and fix any that are wrong
 - [ ] Check Qwen's answers by eye on at least 30 images. If it is often wrong, the score cannot be used yet.
-- [ ] Run the baseline test for every style. After that, **do not change** the test set or the image settings.
+- [ ] Test plain SDXL for every style. After that, **do not change** the test set or the image settings.
 
 **Finished when:** all 3 styles have a baseline score.
-
-Good to know: holdout now uses the same rooms as the test, only with different prompts, so it does not check new rooms yet. If you want that too, change the room names in `configs/eval/holdout_set.json` to new rooms before you start this phase.
 
 ## Phase 3: One full round with the first style
 
 Start with one style (japandi is a good choice). Do not collect images for every style yet.
 
-- [ ] Prepare 20-40 images with beds, lamps, cabinets and nightstands → `v001`
+- [ ] Prepare 20-40 images with beds, lamps, cabinets and nightstands, in folders → `v001`
 - [ ] Train with `japandi-base` and compare with the baseline
 
 **Finished when:** you know if the score went up or down, and how many minutes it takes to prepare 1 image.
 
 ## Phase 4: Repeat until the score stops going up
 
-- [ ] Look at "Weak points" in Report, collect more images for them → new version → train again
+- [ ] Look at the tables in the HTML report for weak points, collect more images for them → new version → train again
 - [ ] Change one thing at a time: the data **or** the training settings. Write it in "What are you trying in this run?"
 - [ ] Watch the "Words outside this style" score too. If it drops a lot below the baseline, the model is stuck on the style and no longer follows the prompt.
 
@@ -83,15 +84,15 @@ src/sozo/
 ├── config.py    where files are, and reading config
 ├── vocab.py     word list, caption checks, questions
 ├── images.py    crop, mask, find duplicates
-├── dataset.py   images and versions
-├── evalset.py   test prompts and room images
+├── dataset.py   images, folders and versions
+├── testsets.py  test sets, their questions, seeds
 ├── qwen.py      talks to Qwen
 ├── runs.py      profiles, run records, baseline comparison
 ├── remote.py    sends jobs to the training server
 ├── jobs.py      job queue and checks before training
 ├── scoring.py   scores
 ├── report.py    HTML report
-├── ui/          web pages, 1 file per page
+├── ui/          web pages, 1 file per page, and 1 file per tab of the Dataset page
 └── worker/      the part that runs on the training server
 ```
 

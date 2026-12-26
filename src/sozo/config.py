@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def read_json(path: Path, default=None):
 def write_text(path: Path, text: str) -> None:
     """Write the file so that it is never left half written."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
@@ -80,6 +81,8 @@ class Workspace:
     def jobs(self) -> Path: return self.root / "jobs"
     @property
     def playground(self) -> Path: return self.root / "playground"
+    @property
+    def tests(self) -> Path: return self.root / "tests"
 
     def cfg(self, name: str) -> Path:
         own = self.root / name

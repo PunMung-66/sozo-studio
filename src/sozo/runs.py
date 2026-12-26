@@ -5,12 +5,15 @@
         profile.yaml             the profile used for this run (a copy)
         adapter.safetensors      the trained adapter (a baseline has none)
         checkpoints/, loss.json, train.log
-        test/, holdout/          images/, tasks.json, answers.json, scores.json
-        report.html              the report, one file you can share
+        items.json               the images and captions it was trained on (kept even if the dataset version is deleted)
+        tests/<set>/             images/, tasks.json, answers.json, metrics.json, scores.json, report.html (one file you can share)
+        report.html              the report of a run that has no test yet
 """
 
 from __future__ import annotations
 
+import shutil
+import threading
 from pathlib import Path
 
 import yaml
@@ -18,6 +21,9 @@ import yaml
 from .config import SozoError, Workspace, merge, read_json, write_json, write_text
 from .dataset import Dataset, now, slugify, training_caption
 from .vocab import Vocab
+
+LOCK = threading.RLock()     # one test can be generated while another is scored, and both write to run.json
+SHAPE = ("layer_filter", "layer_filter_regex", "peft_type", "lora_decompose", "lora_decompose_norm_epsilon")     # must not change when training further
 
 DEFAULTS = {
     "lora": {"rank": 16, "alpha": 16},
@@ -108,19 +114,39 @@ class Runs:
     def dir(self, run_id: str) -> Path:
         return self.root / Path(run_id).name
 
+    @staticmethod
+    def _fill(run: dict) -> dict:
+        """Runs made before named test sets kept their scores in 'test' and 'holdout'."""
+        if "tests" not in run:
+            run["tests"] = {k: {"set": k, "name": k, "use": k, "folder": k, "ssim": None, "lpips": None, "rooms": None, **r}
+                            for k in ("test", "holdout") if (r := run.pop(k, None))}
+        return run
+
     def all(self) -> list[dict]:
-        return [r for p in sorted(self.root.glob("*/run.json")) if (r := read_json(p))]
+        return [self._fill(r) for p in sorted(self.root.glob("*/run.json")) if (r := read_json(p))]
 
     def get(self, run_id: str) -> dict:
         run = read_json(self.dir(run_id) / "run.json")
         if run is None:
             raise SozoError(f"Run '{run_id}' not found")
-        return run
+        return self._fill(run)
 
     def update(self, run_id: str, **changes) -> dict:
-        run = {**self.get(run_id), **changes}
-        write_json(self.dir(run_id) / "run.json", run)
-        return run
+        with LOCK:
+            run = {**self.get(run_id), **changes}
+            write_json(self.dir(run_id) / "run.json", run)
+            return run
+
+    def set_test(self, run_id: str, key: str, result: dict) -> None:
+        with LOCK:
+            self.update(run_id, tests={**self.get(run_id)["tests"], key: result})
+
+    def rename_test(self, run_id: str, key: str, new: str) -> None:
+        """Keep an old result under another name, so a new test does not replace it."""
+        with LOCK:
+            tests = self.get(run_id)["tests"]
+            if result := tests.pop(key, None):
+                self.update(run_id, tests={**tests, new: {**result, "folder": f"tests/{new}"}})
 
     def _create(self, name: str, record: dict) -> dict:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -131,18 +157,54 @@ class Runs:
             if not list(self.root.glob(f"{n:03d}-*")):
                 (self.root / run_id).mkdir()
                 break
-        run = {"id": run_id, "created": now(), "status": "queued", "test": None, "holdout": None, **record}
+        run = {"id": run_id, "created": now(), "status": "queued", "tests": {}, **record}
         write_json(self.root / run_id / "run.json", run)
         return run
 
-    def create_training(self, profile_text: str, profile_name: str, version: str, name: str = "", note: str = "") -> dict:
+    def create_training(self, profile_text: str, profile_name: str, version: str, name: str = "", note: str = "",
+                        start_from: str = "") -> dict:
         profile = parse_profile(self.ws, profile_text)
-        count = len(training_items(self.ws, version, profile["style"]))
+        if start_from:
+            profile = self.match_adapter(profile, start_from)
+        items = training_items(self.ws, version, profile["style"])
+        saved = self.ws.profile_path(profile_name) if profile_name in self.ws.profiles() else None
+        edited = not saved or saved.read_text(encoding="utf-8").strip() != profile_text.strip()
         run = self._create(name or profile_name, {
             "kind": "train", "style": profile["style"], "profile_name": profile_name, "profile": profile,
-            "dataset": version, "images": count, "note": note or profile["note"]})
+            "profile_edited": edited, "start_from": start_from or None, "dataset": version, "images": len(items), "note": note or profile["note"]})
         write_text(self.dir(run["id"]) / "profile.yaml", profile_text)
+        write_json(self.dir(run["id"]) / "items.json", [{k: i[k] for k in ("id", "image", "mask", "dhash", "furniture", "caption")} for i in items])
         return run
+
+    def match_adapter(self, profile: dict, run_id: str) -> dict:
+        """To train an old adapter further, the new one must have the same size and cover the same layers."""
+        old = self.get(run_id)
+        self.adapter(old)
+        if not old["profile"]:
+            raise SozoError(f"{run_id} has no adapter to start from")
+        shape = {k: v for k, v in old["profile"]["advanced"].items() if k in SHAPE}
+        return {**profile, "lora": old["profile"]["lora"],
+                "advanced": {**{k: v for k, v in profile["advanced"].items() if k not in SHAPE}, **shape}}
+
+    def baseline(self, style: str) -> dict:
+        """The run for plain SDXL in this style (made the first time it is needed)"""
+        return next((r for r in self.all() if r["kind"] == "baseline" and r["style"] == style), None) or self.create_baseline(style)
+
+    def test_dir(self, run_id: str, key: str) -> Path:
+        r = self.get(run_id)["tests"].get(key, {})
+        return self.dir(run_id) / r.get("folder", f"tests/{Path(key).name}")
+
+    def download(self, run: dict) -> Path:
+        """The adapter with the run's name as its file name"""
+        path = self.adapter(run)
+        named = path.with_name(f"{run['id']}.safetensors")
+        if not named.exists() or not named.samefile(path):
+            named.unlink(missing_ok=True)
+            try:
+                named.hardlink_to(path)
+            except OSError:
+                shutil.copyfile(path, named)
+        return named
 
     def create_baseline(self, style: str) -> dict:
         if style not in Vocab.load(self.ws).styles:
@@ -169,22 +231,22 @@ class Runs:
         return out
 
     # ------------------------------------------------ compare scores
-    def baseline_for(self, run: dict, which: str = "test") -> dict | None:
-        """The newest baseline tested under exactly the same conditions"""
-        mine = run.get(which)
-        if not mine:
+    def baseline_for(self, run: dict, result: dict) -> tuple[dict, str] | None:
+        """(run, test key) of the newest plain SDXL test under exactly the same conditions"""
+        if run["kind"] == "baseline":
             return None
-        same = [r for r in self.all() if r["kind"] == "baseline" and r.get(which) and r[which]["fingerprint"] == mine["fingerprint"]]
+        same = [(r, k) for r in self.all() if r["kind"] == "baseline" for k, t in r["tests"].items() if t["fingerprint"] == result["fingerprint"]]
         return same[-1] if same else None
 
-    def best(self, style: str) -> dict | None:
-        """The training run with the highest score, among runs tested under the same conditions as the newest one"""
-        scored = [r for r in self.all() if r["style"] == style and r["kind"] == "train" and r.get("test")]
+    def best(self, style: str) -> tuple[dict, str] | None:
+        """(run, test key) with the highest score, among tests under the same conditions as the newest one"""
+        scored = [(r, k, t) for r in self.all() if r["style"] == style and r["kind"] == "train"
+                  for k, t in r["tests"].items() if t["use"] == "test"]
         if not scored:
             return None
-        full = [r for r in scored if not r["test"].get("quick")] or scored
-        latest = full[-1]["test"]["fingerprint"]
-        return max((r for r in full if r["test"]["fingerprint"] == latest), key=lambda r: r["test"]["score"])
+        full = [x for x in scored if not x[2]["quick"]] or scored
+        latest = max(full, key=lambda x: x[2]["time"])[2]["fingerprint"]
+        return max((x for x in full if x[2]["fingerprint"] == latest), key=lambda x: x[2]["score"])[:2]
 
 
 def training_items(ws: Workspace, version: str, style: str) -> list[dict]:
@@ -210,5 +272,7 @@ def new_profile(ws: Workspace, name: str, text: str) -> Path:
     if not clean:
         raise SozoError("Give the profile a name first")
     path = ws.profile_path(clean)
+    if path.exists():
+        raise SozoError(f"There is already a config file named {clean}. Choose another name.")
     write_text(path, text)
     return path
