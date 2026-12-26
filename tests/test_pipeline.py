@@ -191,3 +191,28 @@ def test_bad_profiles(ws, text):
 
 def test_yaml_scientific_notation_learning_rate(ws):
     assert parse_profile(ws, "style: demo\ntrain: {learning_rate: 1e-4}")["train"]["learning_rate"] == 1e-4
+
+
+def test_jobs_from_version_0_1(ws):
+    """They have no test set key or seeds. Training can run again, but a test must be started again."""
+    from sozo.config import write_json
+    run_id, _ = train(ws, "")
+    queue = Queue(ws)
+    first = queue.all()[0]
+    base = {**first, "run": run_id, "set": "test", "quick": False, "after": first["id"]}
+    gen, score = {**base, "id": "0101-000000-generate", "kind": "generate"}, {**base, "id": "0101-000000-score", "kind": "score", "target": None}
+    score["after"] = gen["id"]
+    write_json(queue.root / f"{gen['id']}.json", {**gen, "status": "queued", "after": None})       # still waiting during the update
+    write_json(queue.root / f"{score['id']}.json", {**score, "status": "queued"})
+    queue.update(first["id"], status="failed")
+    queue.serve(until_idle=True)
+    assert "older version" in queue.get(gen["id"])["error"] and queue.get(score["id"])["status"] == "skipped"
+    before = queue.get(gen["id"])
+    with pytest.raises(SozoError, match="older version"):
+        queue.retry(gen["id"])
+    assert queue.get(gen["id"]) == before
+    queue.update(gen["id"], status="skipped", after=first["id"])
+    queue.retry(first["id"])
+    queue.serve(until_idle=True)
+    assert queue.get(first["id"])["status"] == "done" and queue.get(gen["id"])["status"] == "skipped"
+    assert Runs(ws).get(run_id)["status"] == "done"

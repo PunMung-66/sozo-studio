@@ -29,8 +29,17 @@ STATUS = {"queued": "Waiting", "running": "Running", "done": "Done", "failed": "
 ACTIVE = ("queued", "running")
 
 
+OLD_TEST = ("This test was made by an older version of Sozo Studio, so it cannot run again. "
+            "Start a new one on the Train page, in the tab \"Test a finished run\".")
+
+
 class Cancelled(Exception):
     pass
+
+
+def is_old_test(job: dict) -> bool:
+    """Test jobs from before v0.2.0 do not say which test set and seeds to use."""
+    return job["kind"] in ("generate", "score") and "key" not in job
 
 
 class Queue:
@@ -117,11 +126,13 @@ class Queue:
         job = self.get(job_id)
         if job["status"] in ACTIVE or job["status"] == "done":
             raise SozoError("This job is still running or already done")
+        if is_old_test(job):
+            raise SozoError(OLD_TEST)
         (self.root / f"{job['id']}.cancel").unlink(missing_ok=True)
         self.update(job_id, status="queued", error="", stage="", started_remote=False)
         self._run_status(job, "queued")
         for j in self.all():
-            if j["after"] == job_id and j["status"] in ("skipped", "cancelled"):
+            if j["after"] == job_id and j["status"] in ("skipped", "cancelled") and not is_old_test(j):
                 self.retry(j["id"])
 
     def _run_status(self, job: dict, status: str) -> None:
@@ -182,6 +193,8 @@ class Queue:
         log(f"Started: {name}")
         self._run_status(job, "running")
         try:
+            if is_old_test(job):
+                raise SozoError(OLD_TEST)
             finished = getattr(self, f"_do_{job['kind']}")(job, stop)
         except Cancelled:
             self.update(job_id, status="cancelled", finished=now())
