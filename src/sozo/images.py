@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import threading
 from pathlib import Path
 
 from PIL import Image, ImageCms, ImageDraw, ImageOps
@@ -123,7 +124,7 @@ def save_object(ws: Workspace, im: Image.Image) -> str:
     path = ws.data / rel
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
+        tmp = path.with_suffix(f".{threading.get_ident()}.tmp")       # the page can ask for the same image twice at once
         tmp.write_bytes(buf.getvalue())
         tmp.replace(path)
     return rel
@@ -151,7 +152,7 @@ def thumbnail(ws: Workspace, image: str, mask: str | None) -> str:
         size = (320, 320)
         im = load_object(ws, image).convert("RGB").resize(size, Image.LANCZOS)
         im = overlay(im, load_object(ws, mask).convert("L").resize(size, Image.NEAREST)) if mask else im
-        tmp = path.with_suffix(".tmp")
+        tmp = path.with_suffix(f".{threading.get_ident()}.tmp")       # the page can ask for the same image twice at once
         im.save(tmp, "JPEG", quality=82)
         tmp.replace(path)
     return str(path)

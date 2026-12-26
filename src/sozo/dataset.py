@@ -306,13 +306,22 @@ class Dataset:
     def images_size(self, ids: list[str]) -> int:
         return self.size_of(self._erasable_with_items(ids))
 
+    def check_deletable(self, ids: list[str]) -> None:
+        sets = self.in_test_sets()
+        if used := [i for i in ids if i in sets]:
+            raise SozoError(f"These images are in a test set: {', '.join(f'{i} ({sets[i][0][0]})' for i in used[:5])}. "
+                            "First open the Test images tab, click the image and take it out of the set. Then you can delete it.")
+
+    def shares_photo(self, ids: list[str]) -> list[str]:
+        """Which of these use the same original photo as an image that stays"""
+        kept = {i["raw"] for i in self.items() if i["id"] not in ids}
+        return [i for i in ids if self.get(i)["raw"] in kept]
+
     def delete_images(self, ids: list[str]) -> int:
         """Delete images for good, with their original photos. Versions that use them keep their own cropped image. Returns bytes freed."""
         if not ids:
             raise SozoError("Pick some images first")
-        sets = self.in_test_sets()
-        if used := [i for i in ids if i in sets]:
-            raise SozoError(f"These images are in a test set: {', '.join(f'{i} ({sets[i][0][0]})' for i in used[:5])}. Take them out of it first.")
+        self.check_deletable(ids)
         files = self._erasable_with_items(ids)
         size = self.size_of(files)
         for i in ids:

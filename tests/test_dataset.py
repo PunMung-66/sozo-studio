@@ -210,3 +210,22 @@ def test_bad_file(ds, tmp_path):
     (tmp_path / "x.jpg").write_text("not an image")
     with pytest.raises(SozoError):
         ds.import_photo(tmp_path / "x.jpg", "demo")
+
+
+def test_a_small_image_can_be_asked_for_many_times_at_once(ws):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sozo.images import thumbnail
+    item = Dataset(ws).get("0001")
+    with ThreadPoolExecutor(8) as pool:
+        assert len(set(pool.map(lambda _: thumbnail(ws, item["image"], item["mask"]), range(24)))) == 1
+
+
+def test_the_original_photo_stays_while_another_image_uses_it(ws):
+    ds = Dataset(ws)
+    assert ds.shares_photo(["0001"]) == ["0001"] and ds.shares_photo(["0001", "0002", "0003"]) == []
+    raw = ws.data / ds.get("0001")["raw"]
+    ds.delete_images(["0001"])
+    assert raw.exists()
+    ds.delete_images(["0002", "0003"])
+    assert not raw.exists()

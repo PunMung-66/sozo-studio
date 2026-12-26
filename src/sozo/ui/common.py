@@ -52,7 +52,11 @@ def friendly(fn):
 
 
 def megabytes(size: int) -> str:
-    return f"{size / 1e6:.1f} MB"
+    return f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} KB"
+
+
+# A question can open below the part of the page you see. Then it looks as if the button did nothing.
+SHOW_QUESTION = "() => setTimeout(() => document.querySelector('.sozo-question:not(.hide)')?.scrollIntoView({block: 'center', behavior: 'smooth'}), 150)"
 
 
 def banner(ws: Workspace) -> None:

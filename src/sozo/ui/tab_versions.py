@@ -10,7 +10,7 @@ from ..config import SozoError, Workspace
 from ..dataset import NO_FOLDER, STATUSES, Dataset, count_by, stage
 from ..images import thumbnail
 from ..remote import Target
-from .common import friendly, megabytes
+from .common import SHOW_QUESTION, friendly, megabytes
 
 
 def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
@@ -35,7 +35,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
             save = gr.Button("Save", variant="primary")
             copy = gr.Button("Copy to a new version")
             ask = gr.Button("Delete", variant="stop")
-    with gr.Group(visible=False) as confirm:
+    with gr.Group(visible=False, elem_classes="sozo-question") as confirm:
         question = gr.Markdown(container=True)
         with gr.Row(equal_height=True):
             typed = gr.Textbox(label="Type the version name to confirm")
@@ -152,6 +152,6 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     new.click(on_new, None, screen)
     save.click(on_save, [current, folders, out, status, note], screen)
     copy.click(on_copy, current, screen)
-    ask.click(on_ask, current, [confirm, question, typed])
+    ask.click(on_ask, current, [confirm, question, typed]).then(None, js=SHOW_QUESTION)
     cancel.click(lambda: gr.Group(visible=False), None, confirm)
     sure.click(on_sure, [current, typed], screen)

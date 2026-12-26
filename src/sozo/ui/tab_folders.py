@@ -7,7 +7,7 @@ import gradio as gr
 from ..config import SozoError, Workspace
 from ..dataset import FOLDER_TYPES, NO_FOLDER, Dataset
 from ..images import thumbnail
-from .common import friendly, megabytes
+from .common import SHOW_QUESTION, friendly, megabytes
 
 ALL = "All images"
 
@@ -39,11 +39,10 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
             move = gr.Button("Move", variant="primary")
             take_out = gr.Button("Take out of the folder")
             ask = gr.Button("Delete images", variant="stop")
-    with gr.Group(visible=False) as confirm:
-        question = gr.Markdown(container=True)
-        with gr.Row():
-            cancel = gr.Button("Cancel")
-            sure = gr.Button("Yes, delete them for good", variant="stop")
+            with gr.Group(visible=False, elem_classes="sozo-question") as confirm:
+                question = gr.Markdown(container=True)
+                sure = gr.Button("Yes, delete them for good", variant="stop")
+                cancel = gr.Button("Cancel")
 
     def folder_choices(items, folders):
         counts = {}
@@ -112,10 +111,13 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     def on_ask(chosen):
         if not chosen:
             raise SozoError("Pick some images first")
+        ds.check_deletable(chosen)
         in_versions = {i["id"] for v in ds.versions() for i in v["items"]} & set(chosen)
         text = (f"### Delete {len(chosen)} image{'s' if len(chosen) > 1 else ''}?\n{', '.join(chosen[:12])}{' ...' if len(chosen) > 12 else ''}\n\n"
                 f"This deletes the **original photos**, the cropped images, the masks and the captions. You get back {megabytes(ds.images_size(chosen))}. "
                 "<span class=sozo-bad>You cannot undo this.</span>")
+        if shared := ds.shares_photo(chosen):
+            text += f"\n\n{', '.join(shared[:5])}: another image uses the same original photo, so that photo stays."
         if in_versions:
             text += f"\n\n{len(in_versions)} of them are in a version. The version keeps its own cropped image, so it still works."
         return gr.Group(visible=True), text
@@ -137,6 +139,6 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     remove.click(on_remove, folder, screen)
     move.click(on_move, [folder, picked, target], screen)
     take_out.click(on_take_out, [folder, picked], screen)
-    ask.click(on_ask, picked, [confirm, question])
+    ask.click(on_ask, picked, [confirm, question]).then(None, js=SHOW_QUESTION)
     cancel.click(lambda: gr.Group(visible=False), None, confirm)
     sure.click(on_sure, [folder, picked], screen)
