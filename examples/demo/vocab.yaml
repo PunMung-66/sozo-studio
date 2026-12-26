@@ -1,7 +1,7 @@
-# คลังคำของตัวอย่าง: เหมือนของจริง แต่เพิ่ม sofa, coffee table และสไตล์ demo
-#   materials: วัสดุ -> สีที่ใช้คู่กันได้ ([] = ไม่ใส่สี เพราะชื่อบอกสีอยู่แล้ว, any = ทุกสี)
-#   furniture: main = ส่วนหลักของชิ้นนั้น, optional = บางชิ้นไม่มีส่วนนี้
-#   styles: สีและวัสดุที่พบบ่อยในสไตล์ ใช้แยกคะแนนในสไตล์กับนอกสไตล์
+# Word list for the example: same as the real one, plus sofa, coffee table and the demo style
+#   materials: material -> colors that go with it ([] = no color, because the name already says it; any = every color)
+#   furniture: main = the main part of the item, optional = some items do not have this part
+#   styles: colors and materials common in the style, used to split scores into inside and outside the style
 colors: [white, beige, gray, black, brown, dark blue, light green, gold]
 materials:
   light wood: []

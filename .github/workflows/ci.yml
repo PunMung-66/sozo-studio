@@ -19,7 +19,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run --frozen pytest -q
       - run: for f in deploy/*.sh; do bash -n "$f"; done
-      # หน้าเว็บต้องเปิดขึ้นจริง
+      # the web page must really open
       - run: |
           uv run --frozen sozo studio --example &
           curl --retry 30 --retry-delay 1 --retry-all-errors -fsS -o /dev/null http://127.0.0.1:7860/

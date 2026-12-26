@@ -1,4 +1,4 @@
-"""ชุดเทสและ holdout: prompt, ภาพห้อง, คำถาม และรายการภาพที่ต้องสร้าง"""
+"""The test set and holdout set: prompts, room images, questions, and the list of images to generate"""
 
 from __future__ import annotations
 
@@ -18,13 +18,13 @@ def prompts(ws: Workspace, which: str, style: str | None = None) -> list[dict]:
     return [i for i in items if style is None or i["style"] in ("all", style)]
 
 
-# ---------------------------------------------------- ภาพห้องที่ใช้เทส
+# ---------------------------------------------------- room images used for testing
 def rooms(ws: Workspace) -> dict:
     return read_json(ws.root / "rooms.json", {})
 
 
 def room_names(ws: Workspace) -> dict[str, str]:
-    """ชื่อห้องที่ prompt ต้องใช้ -> เฟอร์นิเจอร์"""
+    """Room names the prompts need -> furniture"""
     out = {}
     for which in FILES:
         for p in prompts(ws, which):
@@ -39,7 +39,7 @@ def missing_rooms(ws: Workspace, style: str | None = None, which: str = "test") 
 
 def set_room(ws: Workspace, name: str, photo: str | Path) -> dict:
     if name not in room_names(ws):
-        raise SozoError(f"ไม่มี prompt ไหนใช้ห้อง {name}")
+        raise SozoError(f"No prompt uses the room {name}")
     square = crop_square(open_photo(photo), ws.studio["dataset"]["size"])
     data = rooms(ws)
     data[name] = {"image": save_object(ws, square), "dhash": dhash(square), "box": None, "source": Path(photo).name}
@@ -53,14 +53,14 @@ def set_room_box(ws: Workspace, name: str, box: list[int]) -> None:
     write_json(ws.root / "rooms.json", data)
 
 
-# ---------------------------------------------------- แผนการสร้างภาพ
+# ---------------------------------------------------- what to generate
 def plan(ws: Workspace, which: str, style: str, seeds: list[int], adapter: str | None) -> list[dict]:
     if miss := missing_rooms(ws, style, which):
-        raise SozoError("ภาพห้องสำหรับเทสยังไม่ครบ (หน้า Dataset แท็บภาพเทส): " + ", ".join(miss))
+        raise SozoError("Some test room images are missing (Dataset page, Test images tab): " + ", ".join(miss))
     vocab, have, tasks = Vocab.load(ws), rooms(ws), []
     items = prompts(ws, which, style)
     if not items:
-        raise SozoError(f"ไม่มี prompt ใน {FILES[which]} สำหรับสไตล์ {style}")
+        raise SozoError(f"There are no prompts in {FILES[which]} for the style {style}")
     for p in items:
         room = have[p["room"]]
         for seed in seeds:
@@ -73,7 +73,7 @@ def plan(ws: Workspace, which: str, style: str, seeds: list[int], adapter: str |
 
 
 def fingerprint(ws: Workspace, tasks: list[dict]) -> str:
-    """รหัสของเงื่อนไขการเทส คะแนนเทียบกันได้เฉพาะรอบที่รหัสนี้ตรงกัน"""
+    """A code for the test conditions. Scores can only be compared between runs with the same code."""
     s = ws.studio
     gen = {k: v for k, v in s["generation"].items() if k != "seeds"}
     checker = {k: v for k, v in s["qwen"].items() if k != "host"}

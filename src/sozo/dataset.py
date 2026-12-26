@@ -1,9 +1,9 @@
-"""Dataset: รายการภาพ (item) ตั้งแต่ภาพดิบจนพร้อมเทรน และเวอร์ชันของ dataset
+"""Dataset: the list of images (items), from raw photo to ready for training, and the dataset versions
 
-    data/raw/          ภาพต้นฉบับ ไม่ถูกแก้
-    data/objects/      ภาพ 1024x1024 และ mask เก็บตามแฮช
-    data/items/*.json  1 ไฟล์ = 1 ภาพ + 1 เฟอร์นิเจอร์
-    data/versions/     v001.json, v002.json, ... รายการของแต่ละเวอร์ชัน (แก้ไม่ได้หลังสร้าง)
+    data/raw/          original photos, never changed
+    data/objects/      1024x1024 images and masks, stored by hash
+    data/items/*.json  1 file = 1 image + 1 piece of furniture
+    data/versions/     v001.json, v002.json, ... the items in each version (never changed after it is made)
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from .images import (SIMILAR, box_mask, crop_square, dhash, hash_distance, load_
                      save_object)
 from .vocab import Vocab
 
-STAGES = {"mask": "รอวาดกรอบ", "caption": "รอ caption", "review": "รอตรวจ", "ready": "พร้อมเทรน"}
+STAGES = {"mask": "Needs a box", "caption": "Needs a caption", "review": "Needs review", "ready": "Ready to train"}
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
 
@@ -37,7 +37,7 @@ def stage(item: dict) -> str:
 
 
 def training_caption(item: dict) -> str:
-    """ข้อความที่ใช้เทรนจริง รูปแบบเดียวกับ prompt ตอนเทส: '<style>, <caption>'"""
+    """The text used in training. Same format as the test prompts: '<style>, <caption>'"""
     return f"{item['style']}, {item['caption']}"
 
 
@@ -47,14 +47,14 @@ class Dataset:
         self.items_dir = ws.data / "items"
         self.versions_dir = ws.data / "versions"
 
-    # ------------------------------------------------ รายการ
+    # ------------------------------------------------ items
     def items(self) -> list[dict]:
         return [read_json(p) for p in sorted(self.items_dir.glob("*.json")) if p.stat().st_size]
 
     def get(self, item_id: str) -> dict:
         item = read_json(self.items_dir / f"{Path(item_id).name}.json")
         if item is None:
-            raise SozoError(f"ไม่พบภาพ {item_id}")
+            raise SozoError(f"Image {item_id} not found")
         return item
 
     def save(self, item: dict) -> dict:
@@ -91,7 +91,7 @@ class Dataset:
             "caption": "", "draft": "", "approved": False, "created": now()})
 
     def copy_for(self, item_id: str, furniture: str) -> dict:
-        """ใช้ภาพเดิมกับเฟอร์นิเจอร์อีกชิ้นในภาพ"""
+        """Use the same image for another piece of furniture in it."""
         src = self.get(item_id)
         Vocab.load(self.ws).parts(furniture)
         return self.save({**src, "id": self._new_id(furniture), "furniture": furniture, "mask": None, "box": None,
@@ -101,7 +101,7 @@ class Dataset:
         item = self.get(item_id)
         square = crop_square(open_photo(self.ws.data / item["raw"]), self.ws.studio["dataset"]["size"], position, zoom)
         image = save_object(self.ws, square)
-        if image != item["image"]:      # ภาพขยับแล้ว mask เดิมไม่ตรง
+        if image != item["image"]:      # the image moved, so the old mask no longer fits
             item.update(image=image, dhash=dhash(square), mask=None, box=None, approved=False)
         item["crop"] = {"position": position, "zoom": zoom}
         return self.save(item)
@@ -117,7 +117,7 @@ class Dataset:
         size = load_object(self.ws, item["image"]).size
         mask = mask.convert("L").resize(size, Image.NEAREST).point(lambda v: 255 if v > 127 else 0)
         if not (box := mask_box(mask)):
-            raise SozoError("mask ว่าง ระบายบริเวณเฟอร์นิเจอร์ก่อน")
+            raise SozoError("The mask is empty. Paint over the furniture first.")
         item.update(mask=save_object(self.ws, mask), box=box, approved=False)
         return self.save(item)
 
@@ -125,36 +125,36 @@ class Dataset:
         item = self.get(item_id)
         text = ", ".join(" ".join(t.lower().split()) for t in caption.split(",") if t.strip())
         if approve and not (text and item["mask"]):
-            raise SozoError("ต้องมีทั้งกรอบเฟอร์นิเจอร์และ caption ก่อนถึงจะยืนยันได้")
+            raise SozoError("Add a box and a caption before you approve")
         item.update(caption=text, approved=approve)
         if draft:
             item["draft"] = text
         return self.save(item)
 
     def delete(self, item_id: str) -> None:
-        """ย้ายไป data/trash ไม่ได้ลบทิ้ง"""
+        """Move to data/trash. Nothing is deleted."""
         item = self.get(item_id)
         trash = self.ws.data / "trash"
         trash.mkdir(parents=True, exist_ok=True)
         (self.items_dir / f"{item['id']}.json").replace(trash / f"{item['id']}-{int(time.time())}.json")
 
-    # ------------------------------------------------ เวอร์ชัน
+    # ------------------------------------------------ versions
     def versions(self) -> list[dict]:
         return [read_json(p) for p in sorted(self.versions_dir.glob("v*.json"))]
 
     def version(self, name: str) -> dict:
         v = read_json(self.versions_dir / f"{Path(name).name}.json")
         if v is None:
-            raise SozoError(f"ไม่พบ dataset เวอร์ชัน {name}")
+            raise SozoError(f"Dataset version {name} not found")
         return v
 
     def create_version(self, note: str = "") -> dict:
         ready = [i for i in self.items() if stage(i) == "ready"]
         if not ready:
-            raise SozoError("ยังไม่มีภาพที่พร้อมเทรน (ต้องมีกรอบ และ caption ที่กดยืนยันแล้ว)")
+            raise SozoError("No images are ready to train yet (each one needs a box and an approved caption)")
         old = self.versions()
         if old and self._key(old[-1]["items"]) == self._key(ready):
-            raise SozoError(f"ข้อมูลเหมือน {old[-1]['name']} ทุกอย่าง ไม่ต้องสร้างเวอร์ชันใหม่")
+            raise SozoError(f"Nothing has changed since {old[-1]['name']}, so there is no need for a new version")
         name = f"v{max([int(v['name'][1:]) for v in old], default=0) + 1:03d}"
         v = {"name": name, "note": note, "created": now(), "items": ready}
         write_json(self.versions_dir / f"{name}.json", v)
@@ -165,7 +165,7 @@ class Dataset:
         return {i["id"]: (i["image"], i["mask"], training_caption(i)) for i in items}
 
     def restore(self, name: str) -> dict:
-        """เอาข้อมูลของเวอร์ชันเก่ากลับมาแก้ต่อ ของปัจจุบันถูกสำรองไว้ใน versions/backup-*.json"""
+        """Bring back an old version to edit. The current items are saved in versions/backup-*.json first."""
         v = self.version(name)
         current = self.items()
         write_json(self.versions_dir / f"backup-{time.strftime('%Y%m%d-%H%M%S')}.json",
@@ -180,12 +180,12 @@ class Dataset:
 
     def diff(self, a: str, b: str) -> dict:
         x, y = self._key(self.version(a)["items"]), self._key(self.version(b)["items"])
-        return {"เพิ่ม": sorted(set(y) - set(x)), "หายไป": sorted(set(x) - set(y)),
-                "แก้ไข": sorted(k for k in set(x) & set(y) if x[k] != y[k])}
+        return {"added": sorted(set(y) - set(x)), "removed": sorted(set(x) - set(y)),
+                "changed": sorted(k for k in set(x) & set(y) if x[k] != y[k])}
 
-    # ------------------------------------------------ ตรวจ
+    # ------------------------------------------------ checks
     def similar_to(self, item: dict, rooms: dict) -> list[str]:
-        """ภาพเทสที่หน้าตาเหมือนภาพเทรนนี้"""
+        """Test images that look the same as this training image."""
         return [name for name, r in rooms.items() if r.get("dhash") and hash_distance(item["dhash"], r["dhash"]) <= SIMILAR]
 
 
@@ -198,4 +198,4 @@ def count_by(items: list[dict], *keys: str) -> dict:
 
 
 def slugify(text: str) -> str:
-    return re.sub(r"[^a-z0-9ก-๙]+", "-", text.lower()).strip("-")[:40]
+    return re.sub(r"[^a-z0-9ก-๙]+", "-", text.lower()).strip("-")[:40]     # names may also use Thai letters

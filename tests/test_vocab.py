@@ -36,12 +36,12 @@ def test_holdout_does_not_repeat_test():
 @pytest.mark.parametrize("text,word", [
     ("nightstand, dark wood body, gold metal handles", None),
     ("nightstand, pink body", "pink"),
-    ("nightstand, white dark wood body", "ใช้คู่กับ"),
-    ("bed, white body", "คำแรก"),
+    ("nightstand, white dark wood body", "does not go with"),
+    ("bed, white body", "first word"),
     ("nightstand, white wheels", "wheels"),
-    ("nightstand", "ยังไม่ได้บอก"),
-    ("nightstand, white body, black body", "ซ้ำ"),
-    ("", "ยังไม่มี"),
+    ("nightstand", "No part has"),
+    ("nightstand, white body, black body", "twice"),
+    ("", "no caption yet"),
 ])
 def test_caption_warnings(text, word):
     warnings = V.parse("nightstand", text)[1]

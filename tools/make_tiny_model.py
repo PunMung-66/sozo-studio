@@ -1,8 +1,8 @@
-"""สร้างโมเดล SDXL Inpainting จิ๋ว (สุ่มน้ำหนัก) ไว้ทดสอบระบบโดยไม่ต้องมี GPU หรือโหลดโมเดลจริง
+"""Make a tiny SDXL Inpainting model (random weights) to test the system without a GPU or the real model
 
-    <python ของ OneTrainer> tools/make_tiny_model.py <โฟลเดอร์ปลายทาง>
+    <OneTrainer's python> tools/make_tiny_model.py <output folder>
 
-ภาพที่ได้จะเป็นสัญญาณรบกวนล้วน ๆ ใช้เช็กว่า "ระบบต่อกันครบไหม" เท่านั้น ห้ามใช้วัดคุณภาพ
+The images are pure noise. Use it only to check that the parts work together, never to judge quality
 """
 
 import json

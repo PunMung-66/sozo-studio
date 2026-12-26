@@ -1,4 +1,4 @@
-"""ทั้ง pipeline ด้วยเครื่องเทรนปลอมและ Qwen ปลอม ไม่ต้องมี GPU"""
+"""The whole pipeline with a fake training server and a fake Qwen. No GPU needed."""
 
 import json
 import threading
@@ -34,7 +34,7 @@ def test_train_test_score_report(ws):
     assert set(status(ws)) == {"done"} and run["test"]["images"] == 8 and run["train"]["final_loss"] == 0.5
     assert runs.baseline_for(run)["id"] == base["id"] and runs.best("demo")["id"] == run_id
     html = (runs.dir(run_id) / "report.html").read_text()
-    assert f"{run['test']['score']}%" in html and "+0.0 จาก baseline" in html and "v001" in html
+    assert f"{run['test']['score']}%" in html and "+0.0 vs baseline" in html and "v001" in html
 
 
 def test_our_mask_is_always_used(ws):
@@ -75,7 +75,7 @@ def test_cancel_running_job(ws, tmp_path):
     t.start()
     while not q.get(jobs[0]["id"])["started_remote"]:
         time.sleep(0.1)
-    assert not Queue(ws).serve(until_idle=True)         # มีตัวรันคิวได้ตัวเดียว
+    assert not Queue(ws).serve(until_idle=True)         # only one program can run the queue
     q.cancel(jobs[0]["id"])
     t.join(15)
     assert not t.is_alive() and status(ws) == ["cancelled", "skipped", "skipped"]
@@ -98,7 +98,7 @@ def test_playground_with_two_adapters(ws):
 def test_preflight_finds_leaks_and_missing_rooms(ws):
     profile = load_profile(ws, "demo")
     stops, warns = preflight(ws, profile, "v001")
-    assert not stops and any("4 ภาพ" in w for w in warns)
+    assert not stops and any("only 4 images" in w for w in warns)
     rooms = evalset.rooms(ws)
     rooms["livingroom.png"]["dhash"] = Dataset(ws).get("0004-sofa")["dhash"]
     write_json(ws.root / "rooms.json", rooms)

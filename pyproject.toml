@@ -1,7 +1,7 @@
 [project]
 name = "sozo-studio"
 version = "0.1.0"
-description = "Sozo: เตรียม dataset, เทรน LoRA, เทส และดูรีพอร์ตในที่เดียว"
+description = "Sozo: prepare datasets, train LoRAs, test them and read reports in one place"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -28,5 +28,5 @@ packages = ["src/sozo"]
 testpaths = ["tests"]
 
 [tool.uv]
-# โปรเจกต์อาจอยู่ใน /mnt/c คนละดิสก์กับ cache ของ uv จึงใช้ hardlink ไม่ได้
+# the project may be on /mnt/c, a different disk from uv's cache, so hardlinks do not work
 link-mode = "copy"

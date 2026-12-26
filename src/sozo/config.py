@@ -1,9 +1,9 @@
-"""ตำแหน่งไฟล์และการอ่าน config ทั้งหมด
+"""Where files are, and how all config files are read.
 
-workspace = โฟลเดอร์ที่เก็บข้อมูลและผลทั้งหมด (dataset, runs, jobs)
-    workspace/           ของจริง
-    workspace-example/   ของตัวอย่าง (คัดลอกจาก examples/demo) แยกขาดจากของจริง
-ไฟล์ config ที่มีอยู่ใน workspace จะใช้แทนไฟล์ชื่อเดียวกันใน configs/ (ตัวอย่างใช้วิธีนี้)
+workspace = the folder that holds all data and results (dataset, runs, jobs)
+    workspace/           your real data
+    workspace-example/   the example data (copied from examples/demo), kept apart from the real data
+A config file inside the workspace is used instead of the file with the same name in configs/ (the example does this)
 """
 
 from __future__ import annotations
@@ -20,16 +20,16 @@ ROOT = Path(os.environ.get("SOZO_ROOT", Path(__file__).resolve().parents[2]))
 
 
 class SozoError(Exception):
-    """ข้อผิดพลาดที่อธิบายให้ผู้ใช้อ่านได้ตรง ๆ"""
+    """An error with a message the user can read and act on."""
 
 
 def read_yaml(path: Path) -> dict:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except FileNotFoundError:
-        raise SozoError(f"ไม่พบไฟล์ {path}") from None
+        raise SozoError(f"File not found: {path}") from None
     except yaml.YAMLError as exc:
-        raise SozoError(f"ไฟล์ {path.name} เขียนผิดรูปแบบ YAML: {exc}") from None
+        raise SozoError(f"{path.name} is not valid YAML: {exc}") from None
 
 
 def read_json(path: Path, default=None):
@@ -39,7 +39,7 @@ def read_json(path: Path, default=None):
 
 
 def write_text(path: Path, text: str) -> None:
-    """เขียนแบบไม่มีทางได้ไฟล์ครึ่ง ๆ กลาง ๆ"""
+    """Write the file so that it is never left half written."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
@@ -58,7 +58,7 @@ def merge(base: dict, over: dict) -> dict:
 
 
 def load_env() -> None:
-    os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")     # ไม่ส่งสถิติการใช้งานออกไปข้างนอก
+    os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")     # do not send usage statistics out
     env = ROOT / ".env"
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
@@ -91,16 +91,16 @@ class Workspace:
         own = self.root / "studio.yaml"
         return merge(base, read_yaml(own)) if own.exists() else base
 
-    # ---- โปรไฟล์เทรน
+    # ---- training profiles
     def profiles(self) -> list[str]:
         return sorted(p.stem for p in self.cfg("profiles").glob("*.yaml"))
 
     def profile_path(self, name: str) -> Path:
         if not name or "/" in name or name.startswith("."):
-            raise SozoError(f"ชื่อโปรไฟล์ '{name}' ใช้ไม่ได้")
+            raise SozoError(f"'{name}' is not a valid profile name")
         return self.cfg("profiles") / f"{name}.yaml"
 
-    # ---- เครื่องเทรน
+    # ---- training servers
     def servers(self) -> dict:
         return read_yaml(self.cfg("servers.yaml"))
 
@@ -108,7 +108,7 @@ class Workspace:
         cfg = self.servers()
         name = name or cfg.get("target")
         if name not in cfg.get("servers", {}):
-            raise SozoError(f"ไม่มีเครื่องชื่อ '{name}' ใน servers.yaml (มี: {', '.join(cfg.get('servers', {}))})")
+            raise SozoError(f"There is no server named '{name}' in servers.yaml (found: {', '.join(cfg.get('servers', {}))})")
         return name, cfg["servers"][name]
 
 

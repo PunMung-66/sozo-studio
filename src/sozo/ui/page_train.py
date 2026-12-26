@@ -10,51 +10,51 @@ from ..runs import Runs, new_profile, parse_profile
 from ..vocab import Vocab
 from .common import banner, friendly, jobs_html
 
-TESTS = [("เทสเต็ม (ทุก seed)", "full"), ("เทสเร็ว (seed เดียว)", "quick"), ("ไม่เทส", "none")]
+TESTS = [("Full test (all seeds)", "full"), ("Quick test (one seed)", "quick"), ("No test", "none")]
 
 
 def build(ws: Workspace, demo: gr.Blocks) -> None:
     ds, runs, queue = Dataset(ws), Runs(ws), Queue(ws)
     banner(ws)
     gr.Markdown("# Train")
-    with gr.Tab("เทรน"):
+    with gr.Tab("Train"):
         with gr.Row():
             with gr.Column(scale=3):
                 with gr.Row():
-                    profile = gr.Dropdown([], label="โปรไฟล์")
-                    previous = gr.Dropdown([], label="หรือเริ่มจากค่าของรอบเก่า", value=None)
-                text = gr.Code(language="yaml", label="ค่าที่จะใช้เทรน (แก้ตรงนี้ได้ ไม่กระทบไฟล์เดิมจนกว่าจะกดบันทึก)", lines=24)
+                    profile = gr.Dropdown([], label="Profile")
+                    previous = gr.Dropdown([], label="Or start from the settings of an old run", value=None)
+                text = gr.Code(language="yaml", label="Training settings (edit here; the file does not change until you save)", lines=24)
                 with gr.Row():
-                    save_name = gr.Textbox(label="บันทึกเป็นโปรไฟล์ชื่อ", placeholder="japandi-r32")
-                    save = gr.Button("บันทึกโปรไฟล์")
+                    save_name = gr.Textbox(label="Save as a profile named", placeholder="japandi-r32")
+                    save = gr.Button("Save profile")
             with gr.Column(scale=2):
-                version = gr.Dropdown([], label="dataset")
-                name = gr.Textbox(label="ชื่อรอบ (ไม่ใส่ = ชื่อโปรไฟล์)")
-                why = gr.Textbox(label="รอบนี้ลองอะไร", placeholder="เพิ่ม rank จาก 16 เป็น 32")
-                test = gr.Radio(TESTS, value="full", label="เทรนเสร็จแล้ว")
-                check = gr.Button("ตรวจก่อนเทรน")
+                version = gr.Dropdown([], label="Dataset")
+                name = gr.Textbox(label="Run name (empty = the profile name)")
+                why = gr.Textbox(label="What are you trying in this run?", placeholder="Rank from 16 to 32")
+                test = gr.Radio(TESTS, value="full", label="After training")
+                check = gr.Button("Check before training")
                 result = gr.Markdown()
-                go = gr.Button("เริ่มเทรน", variant="primary", size="lg")
-    with gr.Tab("เทส baseline"):
-        gr.Markdown("สร้างภาพเทสด้วย SDXL เปล่าที่ไม่มี adapter ทำครั้งเดียวต่อสไตล์ ใช้เป็นฐานเทียบว่าเทรนแล้วดีขึ้นจริงไหม")
+                go = gr.Button("Start training", variant="primary", size="lg")
+    with gr.Tab("Baseline test"):
+        gr.Markdown("Generate the test images with plain SDXL and no adapter. Do this once per style, so you can see whether training really helps.")
         with gr.Row():
-            base_style = gr.Dropdown(list(Vocab.load(ws).styles), label="สไตล์", value=next(iter(Vocab.load(ws).styles)))
-            base_test = gr.Radio(TESTS[:2], value="full", label="แบบ")
-            base_go = gr.Button("เริ่มเทส baseline", variant="primary")
-    with gr.Tab("เครื่องเทรน"):
-        gr.Markdown(f"แก้ IP, user หรือเพิ่มเครื่องที่ `{ws.cfg('servers.yaml')}` ติดตั้งเครื่องใหม่ด้วยคำสั่ง `uv run sozo server setup`")
+            base_style = gr.Dropdown(list(Vocab.load(ws).styles), label="Style", value=next(iter(Vocab.load(ws).styles)))
+            base_test = gr.Radio(TESTS[:2], value="full", label="Test type")
+            base_go = gr.Button("Start the baseline test", variant="primary")
+    with gr.Tab("Training server"):
+        gr.Markdown(f"Change the IP or user, or add a server, in `{ws.cfg('servers.yaml')}`. Set up a new server with `uv run sozo server setup`.")
         with gr.Row():
-            server = gr.Dropdown([], label="เครื่อง")
-            probe = gr.Button("ตรวจเครื่อง")
+            server = gr.Dropdown([], label="Server")
+            probe = gr.Button("Check the server")
         server_result = gr.Markdown()
 
-    gr.Markdown("### คิวงาน")
+    gr.Markdown("### Job queue")
     board = gr.HTML()
     with gr.Row():
-        job = gr.Dropdown([], label="งาน", scale=3)
-        stop = gr.Button("ยกเลิกงาน", variant="stop")
-        again = gr.Button("ทำใหม่ (งานที่พัง)")
-    log = gr.Textbox(label="log ล่าสุด", lines=12, max_lines=12, interactive=False, autoscroll=True)
+        job = gr.Dropdown([], label="Job", scale=3)
+        stop = gr.Button("Cancel the job", variant="stop")
+        again = gr.Button("Run again (failed jobs)")
+    log = gr.Textbox(label="Latest log", lines=12, max_lines=12, interactive=False, autoscroll=True)
 
     def job_choices():
         return [(f"{KINDS[j['kind']]} {j.get('run') or ''} · {STATUS[j['status']]}", j["id"]) for j in reversed(queue.all())][:30]
@@ -67,7 +67,7 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
         old = [r["id"] for r in reversed(runs.all()) if r["kind"] == "train"]
         return {profile: gr.Dropdown(profiles, value=value), previous: gr.Dropdown(old, value=None),
                 text: ws.profile_path(value).read_text(encoding="utf-8") if value else "",
-                version: gr.Dropdown([(f"{v['name']} ({len(v['items'])} ภาพ) {v['note']}", v["name"]) for v in versions],
+                version: gr.Dropdown([(f"{v['name']} ({len(v['items'])} images) {v['note']}", v["name"]) for v in versions],
                                      value=versions[0]["name"] if versions else None),
                 server: gr.Dropdown(list(cfg["servers"]), value=cfg["target"]), board: jobs_html(ws),
                 job: gr.Dropdown(jobs, value=jobs[0][1] if jobs else None)}
@@ -81,40 +81,40 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
     @friendly
     def on_check(body, ver, test_):
         if not ver:
-            raise SozoError("ยังไม่มี dataset ให้เลือก บันทึกเวอร์ชันที่หน้า Dataset ก่อน")
+            raise SozoError("There is no dataset to choose yet. Save a version on the Dataset page first.")
         p = parse_profile(ws, body)
         stops, warns = preflight(ws, p, ver, test_)
         items = [i for i in ds.version(ver)["items"] if i["style"] == p["style"]]
         steps = -(-len(items) // p["train"]["batch_size"]) * p["train"]["epochs"]
-        lines = [f"<span class=sozo-bad>ต้องแก้ก่อน: {s}</span>" for s in stops] + [f"เตือน: {w}" for w in warns]
-        lines.append(f"{len(items)} ภาพ ({', '.join(f'{f} {n}' for (f,), n in count_by(items, 'furniture').items())}) "
+        lines = [f"<span class=sozo-bad>Fix first: {s}</span>" for s in stops] + [f"Warning: {w}" for w in warns]
+        lines.append(f"{len(items)} images ({', '.join(f'{f} {n}' for (f,), n in count_by(items, 'furniture').items())}) "
                      f"× {p['train']['epochs']} epoch = {steps} steps")
         if not stops:
-            lines.append("<span class=sozo-ok>เริ่มเทรนได้</span>")
+            lines.append("<span class=sozo-ok>Ready to train</span>")
         return "\n\n".join(lines)
 
     @friendly
     def on_go(body, prof, ver, name_, why_, test_):
         message = on_check(body, ver, test_)
-        if "ต้องแก้ก่อน" in message:
-            gr.Warning("ยังเริ่มไม่ได้ ดูสิ่งที่ต้องแก้ใต้ปุ่มตรวจ", title="ยังไม่พร้อม")
+        if "Fix first" in message:
+            gr.Warning("Cannot start yet. See what to fix under the check button.", title="Not ready")
             return message, gr.skip(), gr.skip()
         run = runs.create_training(body, prof or "custom", ver, name_, why_)
         jobs = queue.add_training(run, test_)
-        gr.Info(f"ส่ง {run['id']} เข้าคิวแล้ว ปิดหน้านี้ได้ งานทำต่อเอง")
+        gr.Info(f"{run['id']} is in the queue. You can close this page; the job keeps going.")
         return message, jobs_html(ws), gr.Dropdown(job_choices(), value=jobs[0]["id"])
 
     @friendly
     def on_baseline(style, test_):
         run = runs.create_baseline(style)
         jobs = queue.add_test(run, quick=test_ == "quick")
-        gr.Info(f"ส่ง {run['id']} เข้าคิวแล้ว")
+        gr.Info(f"{run['id']} is in the queue")
         return jobs_html(ws), gr.Dropdown(job_choices(), value=jobs[0]["id"])
 
     @friendly
     def on_save(name_, body):
         path = new_profile(ws, name_, body)
-        gr.Info(f"บันทึก {path.name} แล้ว")
+        gr.Info(f"Saved {path.name}")
         return gr.Dropdown(ws.profiles(), value=path.stem)
 
     @friendly
@@ -127,7 +127,7 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
             return ""
         body = path.read_text(encoding="utf-8", errors="replace")[-6000:] if path.exists() else ""
         error = queue.get(job_id)["error"]
-        return body + (f"\n\n{error}" if error else "") or "ยังไม่มี log"
+        return body + (f"\n\n{error}" if error else "") or "No log yet"
 
     def tick(job_id):
         return jobs_html(ws), show_log(job_id), gr.Dropdown(job_choices())
@@ -135,7 +135,7 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
     @friendly
     def act(fn, job_id):
         if not job_id:
-            raise SozoError("เลือกงานก่อน")
+            raise SozoError("Choose a job first")
         fn(job_id)
         return jobs_html(ws)
 

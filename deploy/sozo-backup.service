@@ -1,6 +1,6 @@
 [Unit]
 Description=Back up the Sozo workspace to Google Drive
-# ยังไม่ได้ล็อกอิน Google Drive = ข้าม
+# Skipped until you log in to Google Drive
 ConditionPathExists=/root/.config/rclone/rclone.conf
 
 [Service]

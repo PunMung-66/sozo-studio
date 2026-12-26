@@ -1,150 +1,150 @@
 # Sozo Studio
 
-เตรียมภาพ เทรน LoRA เทส และดูคะแนนของโปรเจกต์ Sozo ในหน้าเว็บเดียว ไม่ต้องจำคำสั่ง
+Prepare images, train LoRAs, test them and see the scores for the Sozo project, all on one web page. No commands to remember.
 
-- ไฟล์นี้: **วิธีใช้งาน**
-- แผนการทำโปรเจกต์ทีละเฟส และสิ่งที่ยังเหลือ: [README_PHASES.md](README_PHASES.md)
-- ข้อมูลตัวอย่างไว้ลองเล่น: [examples/README.md](examples/README.md)
+- This file: **how to use it**
+- The project plan, phase by phase, and what is left to do: [README_PHASES.md](README_PHASES.md)
+- Example data to try things out: [examples/README.md](examples/README.md)
 
-## 1. ติดตั้ง (ทำครั้งเดียว บน WSL หรือ Linux)
+## 1. Install (once, on WSL or Linux)
 
 ```bash
 sudo apt update && sudo apt install -y git rsync openssh-client
-uv --version        # ถ้าไม่เจอคำสั่ง: curl -LsSf https://astral.sh/uv/install.sh | sh แล้วเปิด terminal ใหม่
+uv --version        # if not found: curl -LsSf https://astral.sh/uv/install.sh | sh, then open a new terminal
 git clone https://github.com/PunMung-66/sozo-studio.git
 cd sozo-studio
 uv sync
 ```
 
-ไฟล์ใน `/mnt/c` เปิดช้ากว่าใน home ของ WSL ถ้ารู้สึกช้าเกินไป ย้ายทั้งโฟลเดอร์ (ยกเว้น `.venv`) ไป `~/sozo-studio` แล้วสั่ง `uv sync` ใหม่ได้เลย
-ถ้าลง uv ไว้ฝั่ง Windows ต้องลงใน WSL อีกครั้ง เพราะแยกกันคนละระบบ
+Files in `/mnt/c` open more slowly than files in your WSL home. If it feels too slow, move the folder (without `.venv`) to `~/sozo-studio` and run `uv sync` again.
+If uv is installed on Windows, you still need to install it in WSL. They are separate systems.
 
-## 2. เปิดใช้
+## 2. Open it
 
 ```bash
-uv run sozo studio --example     # ลองกับข้อมูลตัวอย่างก่อน
-uv run sozo studio               # ข้อมูลจริง
+uv run sozo studio --example     # try the example data first
+uv run sozo studio               # your real data
 ```
 
-เปิด <http://localhost:7860> ใน Windows ได้เลย ปิดด้วย Ctrl+C
+Open <http://localhost:7860> in Windows. Press Ctrl+C to stop.
 
-## 3. ตั้งเครื่องเทรน (ทำครั้งเดียวต่อเครื่อง)
+## 3. Set up the training server (once per server)
 
-1. คัดลอก [`configs/servers.yaml`](configs/servers.yaml) ไปที่ `workspace/servers.yaml` แล้วใส่ IP และ user ที่นั่น (`workspace/` ไม่ขึ้น GitHub)
-2. ให้ WSL มี SSH key ที่เข้าเครื่องนั้นได้ ถ้า key อยู่ฝั่ง Windows ให้คัดลอกมา
-
-   ```bash
-   mkdir -p ~/.ssh && cp "/mnt/c/Users/<ชื่อผู้ใช้>/.ssh/id_rsa" ~/.ssh/ && chmod 600 ~/.ssh/id_rsa
-   ```
-3. ติดตั้งและตรวจ
+1. Copy [`configs/servers.yaml`](configs/servers.yaml) to `workspace/servers.yaml` and put the IP and user there (`workspace/` is never sent to GitHub)
+2. WSL needs an SSH key that can log in to that server. If the key is on the Windows side, copy it over:
 
    ```bash
-   uv run sozo server setup     # ลง OneTrainer บนเครื่องเทรน ไม่ใช้ sudo
-   uv run sozo server check     # ดู GPU, VRAM, พื้นที่ว่าง
+   mkdir -p ~/.ssh && cp "/mnt/c/Users/<your user name>/.ssh/id_rsa" ~/.ssh/ && chmod 600 ~/.ssh/id_rsa
+   ```
+3. Install and check
+
+   ```bash
+   uv run sozo server setup     # installs OneTrainer on the training server, no sudo needed
+   uv run sozo server check     # shows GPU, VRAM and free space
    ```
 
-**เปลี่ยนเครื่อง:** IP เปลี่ยนให้แก้ `host` ส่วนย้ายไปเครื่องใหม่ให้เพิ่มรายการใน `servers.yaml` แล้วสั่ง `uv run sozo server use <ชื่อ>`
+**To change servers:** if only the IP changed, edit `host`. For a new server, add an entry to `workspace/servers.yaml` and run `uv run sozo server use <name>`.
 
-## 4. ตั้ง Qwen (เครื่องที่เปิด Sozo Studio)
+## 4. Set up Qwen (on the computer that runs Sozo Studio)
 
-ใช้ร่าง caption และให้คะแนนภาพเทส ลง [Ollama](https://ollama.com/download/linux) แล้วสั่ง
+Qwen drafts captions and scores test images. Install [Ollama](https://ollama.com/download/linux), then run
 
 ```bash
 ollama pull qwen2.5vl:7b
 ```
 
-ถ้า Ollama อยู่เครื่องอื่น แก้ `qwen.host` ใน [`configs/studio.yaml`](configs/studio.yaml)
+If Ollama runs on another computer, change `qwen.host` in [`configs/studio.yaml`](configs/studio.yaml).
 
-## 5. ใช้งานแต่ละรอบ
+## 5. The steps in each round
 
-| ขั้น | หน้า | ทำอะไร |
+| Step | Page | What to do |
 |---|---|---|
-| 1 | Dataset › ภาพเทรน | ลากภาพมาวาง (ครอป 1:1 เป็น 1024 ให้เอง) คลิก 2 มุมวาดกรอบ ให้ Qwen ร่าง caption แก้ แล้วกดยืนยัน |
-| 2 | Dataset › ภาพเทส | ใส่ภาพห้อง 12 ห้องและวาดกรอบ ทำครั้งเดียว |
-| 3 | Dataset › เวอร์ชัน | บันทึกเป็น v001, v002, ... |
-| 4 | Train › เทส baseline | เทส SDXL เปล่า ทำครั้งเดียวต่อสไตล์ |
-| 5 | Train › เทรน | เลือกโปรไฟล์กับเวอร์ชัน แล้วกดเริ่ม ระบบเทรน เทส ให้คะแนน และออกรีพอร์ตต่อกันเอง |
-| 6 | Report | ดูว่ารอบไหนดีสุดและอ่อนตรงไหน แล้วกลับไปเก็บภาพเรื่องนั้นในขั้น 1 |
-| 7 | Playground | ลองภาพของตัวเอง เทียบหลาย adapter |
-| จบ | Report › เทส holdout | ครั้งเดียว กับรอบที่ดีที่สุด เพื่อเช็ก overfit |
+| 1 | Dataset › Training images | Drop images in (they are cropped to 1:1 at 1024 for you), click 2 corners to draw a box, let Qwen draft a caption, fix it, then approve |
+| 2 | Dataset › Test images | Add 12 room images and draw the boxes. Only once. |
+| 3 | Dataset › Versions | Save as v001, v002, ... |
+| 4 | Train › Baseline test | Test plain SDXL. Once per style. |
+| 5 | Train › Train | Choose a profile and a version, then start. It trains, tests, scores and makes the report by itself. |
+| 6 | Report | See which run is best and where it is weak, then go back to step 1 and collect images for that |
+| 7 | Playground | Try your own images and compare adapters |
+| End | Report › Holdout test | Once, on the best run, to check for overfitting |
 
-หน้าแรกบอกเสมอว่าควรทำอะไรต่อ
+The home page always tells you what to do next.
 
-**ปิดระหว่างเทรนได้ไหม** ปิดเบราว์เซอร์ได้ ถ้าปิดตัวโปรแกรมด้วย งานที่กำลังรันบนเครื่องเทรนยังเดินต่อ เปิดใหม่แล้วระบบตามผลให้ แต่งานถัดไปในคิวจะรอจนกว่าจะเปิด
+**Can I close it while it trains?** You can close the browser. If you stop the program too, the job on the training server keeps running, and Studio picks it up when you open it again. The next jobs in the queue wait until then.
 
-## caption
+## Captions
 
-รูปแบบคือ `เฟอร์นิเจอร์, สี วัสดุ ส่วน, สี วัสดุ ส่วน, ...`
+The format is `furniture, color material part, color material part, ...`
 
 ```
 nightstand, dark wood body, gold metal handles
 ```
 
-ชื่อสไตล์เติมหน้าให้เองตอนเทรน คำที่ใช้ได้อยู่ใน [`configs/vocab.yaml`](configs/vocab.yaml) ถ้าใช้คำนอกคลัง ระบบจะเตือนแต่ไม่ห้าม
+The style name is added to the front during training. The words you can use are in [`configs/vocab.yaml`](configs/vocab.yaml). You get a warning for other words, but you can still use them.
 
-## โปรไฟล์เทรน
+## Training profiles
 
-1 ไฟล์ใน `configs/profiles/` คือ 1 ชุดค่า แก้ในหน้า Train แล้วบันทึกเป็นชื่อใหม่ได้ แก้ทีละค่าจะได้รู้ว่าอะไรทำให้ดีขึ้น
+One file in `profiles/` is one set of values. You can edit it on the Train page and save it under a new name. Change one value at a time, so you know what made it better.
 
-| ค่า | ความหมาย |
+| Value | Meaning |
 |---|---|
-| `lora.rank` | ขนาดของ adapter มากขึ้นจำได้มากขึ้น แต่ overfit ง่ายขึ้น |
-| `train.epochs` | วนครบทุกภาพกี่รอบ |
-| `train.learning_rate` | เรียนเร็วแค่ไหน สูงไปภาพจะเพี้ยน |
-| `train.save_every_epochs` | เก็บ adapter ระหว่างทาง ไว้เทียบใน Playground |
-| `mask.outside_weight` | ให้ความสำคัญพื้นที่นอกกรอบแค่ไหน |
-| `advanced` | ค่าอื่นของ OneTrainer ใส่ได้ตรง ๆ |
+| `lora.rank` | Size of the adapter. Higher remembers more but overfits more easily. |
+| `train.epochs` | How many times to go through all images |
+| `train.learning_rate` | How fast it learns. Too high makes broken images. |
+| `train.save_every_epochs` | Keep adapters along the way, to compare in Playground |
+| `mask.outside_weight` | How much the area outside the box counts |
+| `advanced` | Any other OneTrainer setting |
 
-## คะแนนคิดอย่างไร
+## How the score works
 
-Qwen ตอบคำถาม yes/no ต่อภาพ เช่น "Are the nightstand handles gold?" คะแนนคือสัดส่วนที่ตอบ yes ถ้าคำถามหลักตอบ no (เช่น ไม่มีโต๊ะในภาพ) คำถามย่อยนับเป็น no ทั้งหมด
+Qwen answers yes/no questions about each image, for example "Are the nightstand handles gold?". The score is the share of yes answers. If the main question is no (for example, there is no nightstand in the image), all its follow-up questions count as no.
 
-- 1 สไตล์ใช้ 48 prompt (กลาง 40 + เฉพาะสไตล์ 8) × 3 seed = 144 ภาพ ส่วนเทสเร็วใช้ 48 ภาพ
-- เทียบกันได้เฉพาะรอบที่รหัส **ชุดเทส** ในหน้า Report ตรงกัน ถ้าแก้ prompt, ภาพห้อง, จำนวน step หรือรุ่น Qwen รหัสจะเปลี่ยน
+- One style uses 48 prompts (40 shared + 8 for that style) × 3 seeds = 144 images. A quick test uses 48 images.
+- Only compare runs with the same **Test set** code on the Report page. The code changes if you change the prompts, room images, number of steps or Qwen model.
 
-## ไฟล์อยู่ไหน
+## Where files are
 
 ```
-configs/            ค่าที่แก้ได้ทั้งหมด: servers, studio, vocab, profiles, eval (prompt เทส)
-examples/           ข้อมูลตัวอย่าง (ต้นฉบับ)
-workspace/          ข้อมูลจริง ไม่อยู่ใน git ต้องสำรองเอง
-├── data/raw        ภาพต้นฉบับ
-├── data/versions   dataset แต่ละเวอร์ชัน
-└── runs/003-ชื่อ/  adapter, โปรไฟล์ที่ใช้, คะแนน, report.html
-workspace-example/  สำเนาตัวอย่างที่เล่นไปแล้ว ลบทิ้งได้
+configs/            all settings: servers, studio, vocab, profiles, eval (test prompts)
+examples/           example data (original)
+workspace/          your real data. Not in git, so back it up yourself.
+├── data/raw        original photos
+├── data/versions   each dataset version
+└── runs/003-name/  adapter, profile used, score, report.html
+workspace-example/  a copy of the example you have played with. Safe to delete.
 ```
 
-สำรองข้อมูลจริง: `rsync -a workspace/ <ที่สำรอง>/`
+Back up real data: `rsync -a workspace/ <backup place>/`
 
-## เปิดบน server กลางให้ทีมใช้
+## Run it on a shared server for the team
 
-Sozo Studio รันเป็น systemd service และอัปเดตตัวเองจาก tag บน GitHub **ไม่ต้องตั้ง cron** เพราะ systemd timer ทำหน้าที่เดียวกัน การเช็กแต่ละครั้งเป็นแค่ `git fetch` ทุก 5 นาที จึงแทบไม่กินเครื่อง
+Sozo Studio runs as a systemd service and updates itself from version tags on GitHub. **You do not need a cron job**, because a systemd timer does the same thing. Each check is only a `git fetch` every 5 minutes, so it puts almost no load on the server.
 
-หน้าเว็บ**ไม่มีรหัสผ่าน** ใครเข้าถึง IP นั้นได้ก็สั่งงานได้ จึงต้องใช้ IP ในวงส่วนตัว เช่น Tailscale เท่านั้น
+The page has **no password**. Anyone who can reach that IP can run jobs, so only use an IP on a private network such as Tailscale.
 
-### ติดตั้ง (ทำครั้งเดียว บน Rocky Linux ด้วย root)
+### Install (once, on Rocky Linux, as root)
 
-1. ลง [uv](https://docs.astral.sh/uv/getting-started/installation/) และ [Ollama](https://ollama.com/download/linux) แล้วสั่ง `ollama pull qwen2.5vl:7b`
-2. ดึงโปรเจกต์และติดตั้ง
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Ollama](https://ollama.com/download/linux), then run `ollama pull qwen2.5vl:7b`
+2. Get the project and install it
 
    ```bash
    git clone https://github.com/PunMung-66/sozo-studio.git /opt/sozo-studio
-   bash /opt/sozo-studio/deploy/install.sh <IP ของเครื่องนี้ในวง Tailscale>
+   bash /opt/sozo-studio/deploy/install.sh <this server's Tailscale IP>
    ```
-3. ใส่ IP และ user ของเครื่องเทรนใน `/var/lib/sozo/servers.yaml`
-4. ให้เครื่องนี้มี SSH key ที่เข้าเครื่องเทรนได้ แล้วตรวจด้วย `cd /opt/sozo-studio && uv run --no-sync sozo server check`
-5. ถ้าเครื่องเปิด firewalld ให้เปิดพอร์ต 7860 เฉพาะวง Tailscale
+3. Put the training server's IP and user in `/var/lib/sozo/servers.yaml`
+4. Give this server an SSH key that can log in to the training server, then check with `cd /opt/sozo-studio && uv run --no-sync sozo server check`
+5. If the server uses firewalld, open port 7860 for the Tailscale network only
 
    ```bash
    firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=100.64.0.0/10 port port=7860 protocol=tcp accept'
    firewall-cmd --reload
    ```
-6. สำรองข้อมูลขึ้น Google Drive: สั่ง `rclone config` สร้าง remote ชื่อ `gdrive` แล้วระบบจะสำรองทุกคืนตี 2
-7. เปิด `http://<IP>:7860`
+6. Back up to Google Drive: run `rclone config` and make a remote named `gdrive`. After that, a backup runs every night at 2 AM.
+7. Open `http://<IP>:7860`
 
-### ออกเวอร์ชันใหม่
+### Release a new version
 
-push ธรรมดาไม่มีผลกับ server ต้องติด tag รูปแบบ `v1.2.3`
+A normal push does not change the server. You need a tag like `v1.2.3`.
 
 ```bash
 git push
@@ -152,51 +152,51 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-ทุก 5 นาที server ทำตามนี้ ([`deploy/update.sh`](deploy/update.sh))
+Every 5 minutes the server does this ([`deploy/update.sh`](deploy/update.sh)):
 
-1. ดู tag เลขสูงสุด ถ้าใช้อยู่แล้วก็จบ
-2. รอจน CI ของ tag นั้นผ่าน ถ้าไม่ผ่านจะไม่อัปเดต
-3. ถ้ามีงานในคิว รอจนเสร็จ
-4. ดึง tag, สั่ง `uv sync` และเปิด Sozo Studio ใหม่
-5. ถ้าเปิดไม่ขึ้นใน 1 นาที ย้อนกลับเวอร์ชันเดิมเอง
+1. Find the highest version tag. If it is already in use, stop.
+2. Wait for CI to pass on that tag. If CI fails, it does not update.
+3. If there are jobs in the queue, wait for them to finish.
+4. Get the tag, run `uv sync` and restart Sozo Studio.
+5. If it does not open within about 1 minute, go back to the old version.
 
-ถอยหรือล็อกเวอร์ชัน: ใส่ `SOZO_VERSION=v0.1.0` ใน `/opt/sozo-studio/.env` ลบบรรทัดนั้นเพื่อกลับไปใช้ล่าสุด
+To go back to a version or stay on it, put `SOZO_VERSION=v0.1.0` in `/opt/sozo-studio/.env`. Delete that line to use the newest again.
 
-ข้อมูลจริง โปรไฟล์ และ `servers.yaml` อยู่ที่ `/var/lib/sozo` การอัปเดตไม่ทับของเดิม อย่าแก้ไฟล์ใน `/opt/sozo-studio` โดยตรง เพราะระบบจะหยุดอัปเดต
+Real data, profiles and `servers.yaml` are in `/var/lib/sozo`. Updates never overwrite them. Do not edit files in `/opt/sozo-studio` by hand, or updates will stop.
 
-ใครที่ push tag เข้า repo นี้ได้ ก็สั่งให้ server รันโค้ดได้ จึงควรให้สิทธิ์เฉพาะคนในทีม
+Anyone who can push a tag to this repo can run code on the server, so only give access to people on the team.
 
-### ดูสถานะ
+### Check on it
 
-| อยากรู้ | คำสั่ง |
+| Question | Command |
 |---|---|
-| Studio รันอยู่ไหม | `systemctl status sozo-studio` |
-| ใช้เวอร์ชันไหน | `git -C /opt/sozo-studio describe --tags` |
-| อัปเดตครั้งล่าสุดเป็นอย่างไร | `journalctl -u sozo-update -n 20` |
-| อัปเดตเดี๋ยวนี้ | `systemctl start sozo-update` |
-| สำรองเดี๋ยวนี้ | `systemctl start sozo-backup` |
+| Is Studio running? | `systemctl status sozo-studio` |
+| Which version is it? | `git -C /opt/sozo-studio describe --tags` |
+| How did the last update go? | `journalctl -u sozo-update -n 20` |
+| Update now | `systemctl start sozo-update` |
+| Back up now | `systemctl start sozo-backup` |
 
-แจ้งเตือน Discord: ใส่ webhook ใน `.env` (ดู `.env.example`)
+Discord messages: put a webhook in `.env` (see `.env.example`).
 
-## คำสั่ง (ไม่จำเป็นต้องใช้)
+## Commands (you do not need these)
 
-| คำสั่ง | ทำอะไร |
+| Command | What it does |
 |---|---|
-| `uv run sozo studio` | เปิดหน้าเว็บ |
-| `uv run sozo train <โปรไฟล์> [--data v001] [--quick]` | เทรนแล้วเทสต่อ |
-| `uv run sozo baseline <สไตล์>` | เทส SDXL เปล่า |
-| `uv run sozo test <รอบ> [--holdout]` | เทสรอบเดิมอีกครั้ง |
-| `uv run sozo runs` | ดูทุกรอบ |
-| `uv run sozo server list / check / setup / use` | จัดการเครื่องเทรน |
+| `uv run sozo studio` | Open the web page |
+| `uv run sozo train <profile> [--data v001] [--quick]` | Train, then test |
+| `uv run sozo baseline <style>` | Test plain SDXL |
+| `uv run sozo test <run> [--holdout]` | Test a run again |
+| `uv run sozo runs` | List all runs |
+| `uv run sozo server list / check / setup / use` | Manage training servers |
 
-ใส่ `--example` ต่อท้ายเพื่อใช้ข้อมูลตัวอย่าง
+Add `--example` at the end to use the example data.
 
-## เมื่อมีปัญหา
+## When something goes wrong
 
-| อาการ | วิธีแก้ |
+| Problem | Fix |
 |---|---|
-| เข้าเครื่องเทรนไม่ได้ | ลอง `ssh` เข้าเครื่องนั้นจาก WSL ก่อน ถ้าไม่ได้ให้เช็ก key, VPN หรือวงเครือข่ายของมหาวิทยาลัย |
-| CUDA out of memory | ลด `batch_size` เป็น 1 หรือใช้ `optimizer: ADAMW_8BIT` และเช็กว่ามีคนอื่นใช้ GPU อยู่ไหม |
-| ติดต่อ Ollama ไม่ได้ | สั่ง `ollama serve` |
-| งานพัง | หน้า Train เลือกงานเพื่อดู log แก้แล้วกด **ทำใหม่** ภาพที่สร้างไปแล้วไม่ทำซ้ำ |
-| port 7860 ไม่ว่าง | เติม `--port 7861` |
+| Cannot connect to the training server | Try `ssh` to it from WSL first. If that fails, check the key, the VPN or the university network. |
+| CUDA out of memory | Lower `batch_size` to 1 or use `optimizer: ADAMW_8BIT`, and check if someone else is using the GPU |
+| Cannot reach Ollama | Run `ollama serve` |
+| A job failed | On the Train page, choose the job to see its log. Fix the problem, then click **Run again**. Finished images are kept. |
+| Port 7860 is in use | Add `--port 7861` |

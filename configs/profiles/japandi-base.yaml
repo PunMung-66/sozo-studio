@@ -1,24 +1,24 @@
-# โปรไฟล์ตั้งต้น ยังไม่ได้จูนกับข้อมูลจริง ใช้เป็นจุดเริ่มแล้วแก้ทีละค่า
+# Starting profile. Not tuned on real data yet. Start here and change one value at a time.
 style: japandi
-note: ค่าเริ่มต้น
+note: Starting values
 
 lora:
-  rank: 16                     # มากขึ้น = จำได้เยอะขึ้น แต่ overfit ง่ายขึ้น
+  rank: 16                     # higher = remembers more, but overfits more easily
   alpha: 16
 
 train:
-  epochs: 40                   # วนครบทุกภาพกี่รอบ
-  batch_size: 1                # VRAM พอค่อยเพิ่ม
+  epochs: 40                   # how many times to go through all images
+  batch_size: 1                # raise it only if there is enough VRAM
   learning_rate: 0.0001
-  optimizer: ADAMW             # VRAM น้อยลองใช้ ADAMW_8BIT
-  scheduler: CONSTANT          # หรือ COSINE
+  optimizer: ADAMW             # if VRAM is low, try ADAMW_8BIT
+  scheduler: CONSTANT          # or COSINE
   warmup_steps: 50
   resolution: 1024
-  random_flip: true            # กลับซ้ายขวาแบบสุ่ม
-  save_every_epochs: 0         # 0 = เก็บเฉพาะตอนจบ, 10 = เก็บทุก 10 epoch ไว้เทียบใน Playground
+  random_flip: true            # flip left and right at random
+  save_every_epochs: 0         # 0 = save only at the end, 10 = save every 10 epochs to compare in Playground
 
 mask:
-  outside_weight: 0.1          # ให้ความสำคัญพื้นที่นอก mask แค่ไหน (0-1)
+  outside_weight: 0.1          # how much the area outside the mask counts (0-1)
 
-# ค่าอื่นของ OneTrainer ใส่ตรงนี้ได้ตรง ๆ เช่น  ema: GPU
+# Other OneTrainer settings can go here as they are, for example  ema: GPU
 advanced: {}

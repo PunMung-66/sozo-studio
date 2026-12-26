@@ -1,9 +1,9 @@
 .venv/
 __pycache__/
 .pytest_cache/
-# ข้อมูลจริงและผลเทรน (ใหญ่ และเป็นของแต่ละเครื่อง)
+# real data and training results (big, and different on each computer)
 /workspace/
 /workspace-example/
-# ความลับ
+# secrets
 .env
 .gradio/

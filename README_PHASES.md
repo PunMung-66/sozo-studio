@@ -1,98 +1,98 @@
-# แผนการทำโปรเจกต์ทีละเฟส
+# Project plan, phase by phase
 
-วิธีใช้งานอยู่ที่ [README.md](README.md) ไฟล์นี้บอกว่าทำอะไรก่อนหลัง และแต่ละเฟสถือว่าจบเมื่อไร
+How to use the tool is in [README.md](README.md). This file says what to do first, and when each phase is finished.
 
 ```
-ภาพดิบ → ครอป 1024 → กรอบเฟอร์นิเจอร์ → caption → เวอร์ชัน → เทรน → เทส → รีพอร์ต
-วนซ้ำ: ดูจุดที่อ่อนในรีพอร์ต แล้วกลับไปเก็บภาพเรื่องนั้นเพิ่ม
-คะแนนนิ่งแล้ว: เทส holdout ครั้งเดียว
+raw photo → crop to 1024 → furniture box → caption → version → train → test → report
+repeat: look at the weak points in the report, then collect more images for them
+when the score stops going up: run the holdout test once
 ```
 
-## เฟส 0: เครื่องมือ (เสร็จแล้ว)
+## Phase 0: The tool (done)
 
-- [x] หน้า Dataset, Train, Playground, Report และหน้าหลัก
-- [x] ส่งงานไปเครื่องเทรนผ่าน SSH เปลี่ยนเครื่องได้จากไฟล์เดียว ไม่มี Slurm
-- [x] เทรนด้วย OneTrainer ไม่ได้เขียนตัวเทรนเอง
-- [x] ย้าย prompt เทส คลังคำ และวิธีให้คะแนนมาจาก autocheck เดิม
+- [x] Dataset, Train, Playground, Report and home pages
+- [x] Send jobs to the training server over SSH. Change servers in one file. No Slurm.
+- [x] Train with OneTrainer, not our own training code
+- [x] Test prompts, word list and scoring moved over from the old autocheck
 
-**ทดสอบแล้ว:** ทั้งสายตั้งแต่กดเทรนจนออกรีพอร์ต โดยใช้ OneTrainer จริงกับโมเดล SDXL จิ๋วบน CPU ทั้งแบบเครื่องเดียวกันและผ่าน SSH ส่วน Qwen ใช้ตัวจำลอง
+**Tested:** the whole path from starting a run to the report, using the real OneTrainer with a tiny SDXL model on CPU, both on one computer and over SSH. Qwen was a fake one.
 
-**ยังไม่ได้ทดสอบ:** GPU จริง, เครื่อง bigV, โมเดล SDXL ตัวเต็ม, Qwen ตัวจริง และคำสั่ง `sozo server setup`
+**Not tested yet:** training on a real GPU, the full SDXL model, scoring with the real Qwen, and the command `sozo server setup`
 
-## เฟส 1: ต่อเครื่องจริง
+## Phase 1: Connect the real servers
 
-- [ ] `uv run sozo server setup` แล้ว `check` ผ่านทุกข้อ และจดรุ่น GPU กับ VRAM ไว้
-- [x] เลือกเครื่องกลาง ติดตั้ง Ollama และ Qwen (`sozo_server`)
-- [ ] เทรนข้อมูลตัวอย่าง 1 รอบบน GPU จริง (ดู [examples/README.md](examples/README.md))
+- [ ] Run `uv run sozo server setup`, then make sure every line of `check` passes. Write down the GPU model and VRAM.
+- [x] Choose the shared server, and install Ollama and Qwen (`sozo_server`)
+- [ ] Train the example data once on a real GPU (see [examples/README.md](examples/README.md))
 
-**จบเมื่อ:** รอบตัวอย่างมีรีพอร์ต และรู้ว่าเทรน 1 epoch กับสร้าง 1 ภาพใช้เวลาเท่าไร
+**Finished when:** the example run has a report, and you know how long 1 epoch and 1 image take.
 
-## เฟส 2: ชุดเทสและ baseline
+## Phase 2: Test set and baseline
 
-- [ ] ใส่ภาพห้อง 12 ห้องในหน้า Dataset › ภาพเทส (เฟอร์นิเจอร์ละ 3 ห้อง) ถ้ามีไฟล์ `datasets/testing` เดิมใช้ชุดนั้นได้
-- [ ] ตรวจคำตอบของ Qwen ด้วยตาอย่างน้อย 30 ภาพ ถ้าตอบผิดบ่อย คะแนนยังใช้ไม่ได้
-- [ ] เทส baseline ครบทุกสไตล์ แล้ว**ห้ามแก้**ชุดเทสและค่าสร้างภาพอีก
+- [ ] Add 12 room images on Dataset › Test images (3 rooms per kind of furniture). If you still have the old `datasets/testing` files, you can use those.
+- [ ] Check Qwen's answers by eye on at least 30 images. If it is often wrong, the score cannot be used yet.
+- [ ] Run the baseline test for every style. After that, **do not change** the test set or the image settings.
 
-**จบเมื่อ:** มีคะแนน baseline ครบ 3 สไตล์
+**Finished when:** all 3 styles have a baseline score.
 
-ข้อควรรู้: holdout ตอนนี้ใช้ห้องชุดเดียวกับเทส ต่างแค่ prompt จึงยังเช็กกับห้องใหม่ไม่ได้ ถ้าอยากเช็กด้วย ให้เปลี่ยนชื่อห้องใน `configs/eval/holdout_set.json` เป็นห้องใหม่ก่อนเริ่มเฟสนี้
+Good to know: holdout now uses the same rooms as the test, only with different prompts, so it does not check new rooms yet. If you want that too, change the room names in `configs/eval/holdout_set.json` to new rooms before you start this phase.
 
-## เฟส 3: ลองสไตล์แรกให้ครบวง
+## Phase 3: One full round with the first style
 
-เริ่มสไตล์เดียว (แนะนำ japandi) อย่าเพิ่งเก็บภาพครบทุกสไตล์
+Start with one style (japandi is a good choice). Do not collect images for every style yet.
 
-- [ ] เตรียม 20-40 ภาพ ให้มีทั้งเตียง โคมไฟ ตู้ และโต๊ะข้างเตียง → `v001`
-- [ ] เทรนด้วย `japandi-base` แล้วเทียบกับ baseline
+- [ ] Prepare 20-40 images with beds, lamps, cabinets and nightstands → `v001`
+- [ ] Train with `japandi-base` and compare with the baseline
 
-**จบเมื่อ:** รู้ว่าคะแนนขึ้นหรือลง และรู้ว่าเตรียม 1 ภาพใช้เวลากี่นาที
+**Finished when:** you know if the score went up or down, and how many minutes it takes to prepare 1 image.
 
-## เฟส 4: วนจนคะแนนนิ่ง
+## Phase 4: Repeat until the score stops going up
 
-- [ ] ดู "จุดที่อ่อน" ใน Report แล้วเก็บภาพเรื่องนั้นเพิ่ม → เวอร์ชันใหม่ → เทรนใหม่
-- [ ] เปลี่ยนทีละอย่าง: ข้อมูล **หรือ** ค่าเทรน และเขียนในช่อง "รอบนี้ลองอะไร"
-- [ ] ดูคะแนน "คำนอกสไตล์" ด้วย ถ้าลดลงมากจาก baseline แปลว่าโมเดลติดสไตล์จนไม่ทำตาม prompt
+- [ ] Look at "Weak points" in Report, collect more images for them → new version → train again
+- [ ] Change one thing at a time: the data **or** the training settings. Write it in "What are you trying in this run?"
+- [ ] Watch the "Words outside this style" score too. If it drops a lot below the baseline, the model is stuck on the style and no longer follows the prompt.
 
-**จบเมื่อ:** 2-3 รอบติดกันคะแนนไม่ขึ้นอย่างมีความหมาย
+**Finished when:** the score has not really gone up for 2-3 runs in a row.
 
-## เฟส 5: holdout
+## Phase 5: Holdout
 
-- [ ] เลือกรอบที่ดีที่สุดรอบเดียว เทส holdout ครั้งเดียว
-- [ ] เทส holdout ของ baseline ด้วย แล้วเทียบว่าดีขึ้นใกล้เคียงกับชุดเทสไหม
+- [ ] Choose the single best run and run the holdout test once
+- [ ] Run holdout for the baseline too, and see if it improved about as much as the test set did
 
-ถ้าชุดเทสดีขึ้นมากแต่ holdout แทบไม่ดีขึ้น แปลว่าน่าจะ overfit ให้กลับไปเพิ่มความหลากหลายของภาพ
+If the test set improved a lot but holdout hardly did, the model is probably overfitting. Go back and add more variety to the images.
 
-## เฟส 6: สไตล์ที่เหลือ
+## Phase 6: The other styles
 
-- [ ] ทำเฟส 3-5 ซ้ำกับ industrial และ glam โดยเริ่มจากโปรไฟล์ที่ดีที่สุดของ japandi
+- [ ] Repeat phases 3-5 with industrial and glam, starting from the best japandi profile
 
 ---
 
-## ทำไมเลือกแบบนี้
+## Why we chose this
 
-| เรื่อง | เลือก | เหตุผล |
+| Topic | Choice | Reason |
 |---|---|---|
-| ตัวเทรน | [OneTrainer](https://github.com/Nerogar/OneTrainer) | รองรับ SDXL Inpainting ใช้กรอบของเราเองได้ และสั่งด้วยไฟล์ config ได้ ล็อกรุ่นไว้ใน `setup_target.sh` |
-| หน้าเว็บ | [Gradio](https://www.gradio.app/) | Python ล้วน ไม่ต้องทำ frontend แยก |
-| เวอร์ชัน dataset | ไฟล์ JSON ชี้ไปที่ภาพ | สลับได้ทันที ภาพไม่ถูกเก็บซ้ำ และไม่ต้องจำคำสั่ง DVC |
-| ส่งงาน | SSH + rsync | ไม่ต้องลงอะไรเพิ่ม และเปลี่ยนเครื่องง่าย |
+| Training | [OneTrainer](https://github.com/Nerogar/OneTrainer) | Supports SDXL Inpainting, can use our own boxes, and runs from a config file. The version is fixed in `setup_target.sh`. |
+| Web page | [Gradio](https://www.gradio.app/) | All Python, no separate frontend |
+| Dataset versions | JSON files that point to images | Switch at once, no image stored twice, no DVC commands to remember |
+| Sending jobs | SSH + rsync | Nothing extra to install, and easy to change servers |
 
-## โครงโค้ด
+## Code layout
 
 ```
 src/sozo/
-├── config.py    ตำแหน่งไฟล์และการอ่าน config
-├── vocab.py     คลังคำ ตรวจ caption สร้างคำถาม
-├── images.py    ครอป mask หาภาพซ้ำ
-├── dataset.py   รายการภาพและเวอร์ชัน
-├── evalset.py   prompt และภาพห้องสำหรับเทส
-├── qwen.py      คุยกับ Qwen
-├── runs.py      โปรไฟล์ บันทึกรอบ เทียบ baseline
-├── remote.py    ส่งงานไปเครื่องเทรน
-├── jobs.py      คิวงานและการตรวจก่อนเทรน
-├── scoring.py   ให้คะแนน
-├── report.py    รีพอร์ต HTML
-├── ui/          หน้าเว็บ 1 ไฟล์ต่อ 1 หน้า
-└── worker/      ส่วนที่รันบนเครื่องเทรน
+├── config.py    where files are, and reading config
+├── vocab.py     word list, caption checks, questions
+├── images.py    crop, mask, find duplicates
+├── dataset.py   images and versions
+├── evalset.py   test prompts and room images
+├── qwen.py      talks to Qwen
+├── runs.py      profiles, run records, baseline comparison
+├── remote.py    sends jobs to the training server
+├── jobs.py      job queue and checks before training
+├── scoring.py   scores
+├── report.py    HTML report
+├── ui/          web pages, 1 file per page
+└── worker/      the part that runs on the training server
 ```
 
-เทสโค้ด (ไม่ต้องมี GPU): `uv run pytest`
+Run the tests (no GPU needed): `uv run pytest`

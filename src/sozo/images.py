@@ -1,4 +1,4 @@
-"""จัดการภาพ: ครอป 1:1, ย่อ 1024, mask และหาภาพซ้ำ"""
+"""Image tools: crop to 1:1, resize to 1024, masks, and finding duplicates"""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from .config import SozoError, Workspace
 
 
 def open_photo(path: str | Path) -> Image.Image:
-    """เปิดภาพ หมุนตาม EXIF และแปลงสีเป็น sRGB"""
+    """Open a photo, turn it the right way up (EXIF) and convert its colors to sRGB."""
     try:
         im = Image.open(path)
         im.load()
     except Exception as exc:
-        raise SozoError(f"เปิดภาพ {Path(path).name} ไม่ได้: {exc}") from None
+        raise SozoError(f"Cannot open the image {Path(path).name}: {exc}") from None
     icc = im.info.get("icc_profile")
     im = ImageOps.exif_transpose(im)
     if icc:
@@ -34,7 +34,7 @@ def open_photo(path: str | Path) -> Image.Image:
 
 
 def crop_square(im: Image.Image, size: int, position: float = 0.5, zoom: float = 1.0) -> Image.Image:
-    """position 0 = ซ้าย/บน, 1 = ขวา/ล่าง; zoom 1 = กว้างที่สุดเท่าที่ภาพให้ได้"""
+    """position 0 = left/top, 1 = right/bottom; zoom 1 = as wide as the photo allows"""
     side = min(im.size) / max(1.0, zoom)
     if im.width >= im.height:
         x, y = (im.width - side) * position, (im.height - side) * 0.5
@@ -58,7 +58,7 @@ def clean_box(a, b, size: int) -> list[int]:
     (x1, x2), (y1, y2) = sorted((a[0], b[0])), sorted((a[1], b[1]))
     box = [max(0, int(x1)), max(0, int(y1)), min(size, int(x2)), min(size, int(y2))]
     if box[2] - box[0] < 16 or box[3] - box[1] < 16:
-        raise SozoError("กรอบเล็กเกินไป คลิกมุมตรงข้ามให้ห่างกว่านี้")
+        raise SozoError("The box is too small. Click an opposite corner that is further away.")
     return box
 
 
@@ -96,11 +96,11 @@ def hash_distance(a: str, b: str) -> int:
     return (int(a, 16) ^ int(b, 16)).bit_count()
 
 
-SIMILAR = 6     # ต่างกันไม่เกินนี้ถือว่าน่าจะเป็นภาพเดียวกัน
+SIMILAR = 6     # images that differ by this much or less are probably the same photo
 
 
 def save_object(ws: Workspace, im: Image.Image) -> str:
-    """เก็บภาพตามแฮชของเนื้อหา: ภาพเดิมไม่ถูกเก็บซ้ำ และทุกเวอร์ชันของ dataset ชี้มาที่ไฟล์เดียวกันได้"""
+    """Store an image by the hash of its content, so it is never stored twice and every dataset version can share it."""
     buf = io.BytesIO()
     im.save(buf, format="PNG")
     sha = hashlib.sha256(buf.getvalue()).hexdigest()[:32]
@@ -129,7 +129,7 @@ def sha256(path: Path) -> str:
 
 
 def thumbnail(ws: Workspace, image: str, mask: str | None) -> str:
-    """ภาพย่อสำหรับหน้าเว็บ (ภาพจริงใบละกว่า 1 MB เปิดทีละหลายร้อยใบไม่ไหว)"""
+    """Small image for the web page (the real ones are over 1 MB each, too slow to show by the hundred)."""
     path = ws.data / "thumbs" / f"{Path(image).stem}-{Path(mask).stem[:12] if mask else 'x'}.jpg"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)

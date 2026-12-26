@@ -1,4 +1,4 @@
-"""คุยกับ Qwen2.5-VL ผ่าน Ollama: ให้คะแนนภาพเทส (yes/no) และร่าง caption"""
+"""Talk to Qwen2.5-VL through Ollama: score test images (yes/no) and draft captions"""
 
 from __future__ import annotations
 
@@ -36,32 +36,32 @@ class Qwen:
         try:
             r = httpx.post(f"{self.cfg['host']}/api/chat", json=body, timeout=300)
         except httpx.HTTPError as exc:
-            raise SozoError(f"ติดต่อ Ollama ที่ {self.cfg['host']} ไม่ได้ ({type(exc).__name__}) ลองสั่ง `ollama serve`") from None
+            raise SozoError(f"Cannot reach Ollama at {self.cfg['host']} ({type(exc).__name__}). Try `ollama serve`.") from None
         if r.status_code != 200:
-            raise SozoError(f"Ollama ตอบผิดพลาด ({r.status_code}): {r.text[:200]}")
+            raise SozoError(f"Ollama returned an error ({r.status_code}): {r.text[:200]}")
         return r.json()["message"]["content"]
 
     def problem(self) -> str | None:
-        """None = พร้อมใช้"""
+        """None = ready to use"""
         if self.fake:
             return None
         try:
             r = httpx.get(f"{self.cfg['host']}/api/tags", timeout=3)
             names = {m["name"] for m in r.json().get("models", [])}
         except (httpx.HTTPError, ValueError):
-            return f"ติดต่อ Ollama ที่ {self.cfg['host']} ไม่ได้ ลองสั่ง `ollama serve`"
+            return f"Cannot reach Ollama at {self.cfg['host']}. Try `ollama serve`."
         if self.cfg["model"] not in names and f"{self.cfg['model']}:latest" not in names:
-            return f"ยังไม่มีโมเดลใน Ollama สั่ง `ollama pull {self.cfg['model']}`"
+            return f"The model is not in Ollama yet. Run `ollama pull {self.cfg['model']}`."
         return None
 
-    # ------------------------------------------------ ให้คะแนน
+    # ------------------------------------------------ scoring
     def yes_no(self, image, question: str) -> tuple[bool | None, str]:
         raw = "yes" if self.fake and sum(question.encode()) % 3 else "no" if self.fake else \
             self._post(ASK.format(question=question), image)
         return parse_yes_no(raw), raw
 
     def answer_all(self, image, questions: list[dict]) -> list[dict]:
-        """ถ้าคำถามแม่ตอบ no คำถามลูกไม่ถูกถามและนับเป็น no"""
+        """If a main question is answered no, its follow-up questions are not asked and count as no."""
         done: dict[int, dict] = {}
         for q in questions:
             if any(done[p]["answer"] is not True for p in q["depends_on"]):
@@ -71,7 +71,7 @@ class Qwen:
                 done[q["id"]] = {**q, "answer": value, "raw": raw, "skipped": False}
         return list(done.values())
 
-    # ------------------------------------------------ ร่าง caption
+    # ------------------------------------------------ draft captions
     def draft_caption(self, ws: Workspace, item: dict) -> str:
         vocab, furniture = Vocab.load(ws), item["furniture"]
         parts = vocab.parts(furniture)
@@ -90,7 +90,7 @@ class Qwen:
         try:
             found = json.loads(self._post(prompt, image, schema))["parts"]
         except (ValueError, KeyError, TypeError):
-            raise SozoError("Qwen ตอบมาไม่ตรงรูปแบบ ลองกดร่างใหม่ หรือเขียนเอง") from None
+            raise SozoError("Qwen's answer was not in the right format. Try the draft again, or write it yourself.") from None
         attrs = []
         for a in found:
             if a.get("part") not in parts or any(x["part"] == a["part"] for x in attrs):

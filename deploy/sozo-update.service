@@ -1,6 +1,6 @@
 [Unit]
 Description=Update Sozo Studio from GitHub
-# ยังไม่ได้ต่อกับ GitHub = ข้าม
+# Skipped until the folder is connected to GitHub
 ConditionPathExists=/opt/sozo-studio/.git
 
 [Service]

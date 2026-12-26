@@ -1,20 +1,20 @@
-# เครื่องที่ใช้เทรนและสร้างภาพเทส
-# ย้ายเครื่อง = แก้ host หรือเพิ่มรายการใหม่ แล้วเปลี่ยน target (หรือสั่ง `uv run sozo server use <ชื่อ>`)
-# repo นี้เป็น public: คัดลอกไฟล์นี้ไปที่ workspace/servers.yaml แล้วใส่ IP กับ user ที่นั่น ระบบจะใช้ไฟล์นั้นแทน
-# ห้ามใส่รหัสผ่านในไฟล์นี้ ระบบเข้าเครื่องด้วย SSH key เท่านั้น
+# Servers used for training and for generating test images
+# To move to another server: change host, or add a new entry and change target (or run `uv run sozo server use <name>`)
+# This repo is public: copy this file to workspace/servers.yaml and put the IP and user there. That file is used instead.
+# Never put a password in this file. Servers are reached with an SSH key only.
 target: bigv
 
 servers:
   bigv:
     type: ssh
-    host: ""                   # ใส่ IP ของเครื่องเทรน
+    host: ""                   # IP of the training server
     user: ""
     port: 22
     key: ~/.ssh/id_rsa
-    workdir: ~/sozo-worker     # โฟลเดอร์ทำงานบนเครื่องนั้น (สร้างให้เอง)
-    gpu: 0                     # หมายเลข GPU ที่จะใช้ (ดูจาก nvidia-smi)
+    workdir: ~/sozo-worker     # work folder on that server (made for you)
+    gpu: 0                     # which GPU to use (see nvidia-smi)
 
-  # เครื่องที่เปิด Sozo Studio อยู่ ใช้ได้ถ้าเครื่องนี้มี GPU NVIDIA
+  # The computer that runs Sozo Studio. Works if it has an NVIDIA GPU.
   local:
     type: local
     workdir: ~/sozo-worker

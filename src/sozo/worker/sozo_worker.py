@@ -1,12 +1,12 @@
-"""งานที่รันบนเครื่องเทรน (target server) ไฟล์เดียวจบ ถูกส่งไปพร้อมงานทุกครั้ง ไม่ต้องติดตั้งเอง
+"""Runs on the training server (target). A single file, sent with every job, so there is nothing to install.
 
-    python sozo_worker.py <โฟลเดอร์งาน>
+    python sozo_worker.py <job folder>
 
-อ่าน job.json ในโฟลเดอร์งาน แล้วทำอย่างใดอย่างหนึ่ง
-    train     สร้างโฟลเดอร์ dataset ให้ OneTrainer แล้วสั่งเทรน -> out/adapter.safetensors, out/loss.json
-    generate  โหลด SDXL Inpainting ครั้งเดียว แล้วสร้างภาพทุกงานในรายการ -> out/images/*.png
+Reads job.json in the job folder, then does one of these
+    train     make a dataset folder for OneTrainer and train -> out/adapter.safetensors, out/loss.json
+    generate  load SDXL Inpainting once, then make every image in the list -> out/images/*.png
 
-ต้องรันด้วย Python ใน venv ของ OneTrainer (มี torch, diffusers, peft อยู่แล้ว)
+Must run with the Python in OneTrainer's venv (it already has torch, diffusers and peft)
 """
 
 import json
@@ -53,7 +53,7 @@ def link(src: Path, dst: Path) -> None:
 
 
 def build_dataset(job: dict, store: Path, out: Path) -> None:
-    """รูปแบบที่ OneTrainer อ่าน: a.png + a-masklabel.png (ขาว = เฟอร์นิเจอร์) + a.txt (caption)"""
+    """The format OneTrainer reads: a.png + a-masklabel.png (white = furniture) + a.txt (caption)"""
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -79,14 +79,14 @@ def train(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
     ot = Path(os.path.expanduser(job["onetrainer_dir"]))
     ot = ot if ot.is_absolute() else store.parent / ot
     if not (ot / "scripts/train.py").exists():
-        raise SystemExit(f"ไม่พบ OneTrainer ที่ {ot} ให้รัน `uv run sozo server setup` ก่อน")
+        raise SystemExit(f"OneTrainer not found at {ot}. Run `uv run sozo server setup` first.")
     out = job_dir / "out"
     build_dataset(job, store, job_dir / "dataset")
     config = json.loads(json.dumps(job["config"]).replace("{JOB}", str(job_dir)))
     write_json(job_dir / "onetrainer.json", config)
-    progress("กำลังโหลดโมเดล", force=True)
+    progress("Loading the model", force=True)
     started = time.time()
-    # --preset-path บอก OneTrainer ว่า config เป็นรูปแบบปัจจุบัน ค่าของเราทับ preset อีกที
+    # --preset-path tells OneTrainer the config is in the current format; our values go on top of the preset
     proc = subprocess.Popen(
         [sys.executable, "-u", "scripts/train.py", "--preset-path", job["preset"],
          "--config-path", str(job_dir / "onetrainer.json")],
@@ -98,14 +98,14 @@ def train(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
         sys.stdout.flush()
         buf = (buf + chunk)[-4000:]
         if found := pattern.findall(buf):
-            progress("กำลังเทรน (epoch)", int(found[-1][0]), int(found[-1][1]))
+            progress("Training (epoch)", int(found[-1][0]), int(found[-1][1]))
     code = proc.wait()
     final = out / "adapter.safetensors"
     if code != 0 or not final.exists():
-        raise SystemExit(f"OneTrainer จบด้วย code {code} และ{'มี' if final.exists() else 'ไม่มี'}ไฟล์ adapter ดูสาเหตุใน log ด้านบน")
+        raise SystemExit(f"OneTrainer ended with code {code} and {'an' if final.exists() else 'no'} adapter file. See the log above for the reason.")
     saves = sorted((job_dir / "workspace/save").glob("*.safetensors")) if (job_dir / "workspace/save").exists() else []
     for f in saves:
-        m = re.search(r"-save-(\d+)-(\d+)-(\d+)", f.name)      # step - epoch - step ใน epoch
+        m = re.search(r"-save-(\d+)-(\d+)-(\d+)", f.name)      # step - epoch - step within the epoch
         (out / "checkpoints").mkdir(exist_ok=True)
         shutil.move(str(f), out / "checkpoints" / (f"epoch{int(m[2]):04d}.safetensors" if m else f.name))
     losses = read_losses(job_dir / "workspace/tensorboard")
@@ -135,10 +135,10 @@ def load_pipe(model: str):
             raise
         pipe = StableDiffusionXLInpaintPipeline.from_pretrained(model, **kw)
     if not cuda:
-        print("ไม่พบ GPU จะช้ามาก", flush=True)
+        print("No GPU found. This will be very slow.", flush=True)
         return pipe, "cpu"
     if torch.cuda.mem_get_info()[0] < 12 * 1024**3:
-        print("VRAM ว่างน้อยกว่า 12 GB ใช้ CPU offload (ช้าลง)", flush=True)
+        print("Less than 12 GB of free VRAM, so using CPU offload (slower)", flush=True)
         pipe.enable_model_cpu_offload()
     else:
         pipe.to("cuda")
@@ -155,7 +155,7 @@ def generate(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
     todo = [t for t in job["tasks"] if not (images / f"{t['id']}.png").exists()]
     todo.sort(key=lambda t: t["adapter"] or "")
     total, done = len(job["tasks"]), len(job["tasks"]) - len(todo)
-    progress("กำลังโหลดโมเดล", done, total, force=True)
+    progress("Loading the model", done, total, force=True)
     started = time.time()
     if todo:
         pipe, device = load_pipe(g["model"])
@@ -169,7 +169,7 @@ def generate(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
                     pipe.load_lora_weights(str(store / a["path"]), adapter_name="sozo")
                     pipe.set_adapters(["sozo"], adapter_weights=[a["scale"]])
                 current = t["adapter"]
-                print("adapter:", current or "ไม่มี (baseline)", flush=True)
+                print("adapter:", current or "none (baseline)", flush=True)
             room = Image.open(store / t["image"]).convert("RGB")
             if t.get("mask"):
                 mask = Image.open(store / t["mask"]).convert("L")
@@ -183,9 +183,9 @@ def generate(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
             img.save(images / f"{t['id']}.tmp.png")
             os.replace(images / f"{t['id']}.tmp.png", images / f"{t['id']}.png")
             done += 1
-            progress("กำลังสร้างภาพ", done, total)
+            progress("Generating images", done, total)
             print(f"[{done}/{total}] {t['id']}", flush=True)
-    progress("สร้างภาพเสร็จ", done, total, force=True)
+    progress("Images done", done, total, force=True)
     write_json(job_dir / "out/info.json", {"seconds": round(time.time() - started), "gpu": gpu_info()})
 
 

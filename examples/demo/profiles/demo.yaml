@@ -1,6 +1,6 @@
-# โปรไฟล์ตัวอย่าง รอบสั้นที่สุดเท่าที่พอเห็นว่าระบบทำงานครบ ไม่ใช่ค่าที่ใช้เทรนจริง
+# Example profile: the shortest run that still shows the whole system working. Not for real training.
 style: demo
-note: ลองระบบด้วยข้อมูลตัวอย่าง
+note: Trying the system with example data
 
 lora:
   rank: 8

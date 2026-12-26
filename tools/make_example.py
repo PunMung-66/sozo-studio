@@ -1,6 +1,6 @@
-"""วาดภาพห้องและสร้าง examples/demo/data ใหม่ทั้งหมด (ภาพวาดด้วยโค้ด จึงเผยแพร่ได้)
+"""Draw the room images and rebuild examples/demo/data from scratch (drawn by code, so they are free to share)
 
-ใช้: uv run python tools/make_example.py
+Usage: uv run python tools/make_example.py
 """
 
 import shutil
@@ -26,12 +26,12 @@ def bedroom(d):
     d.rectangle((0, 0, 1024, 700), fill="#cfd6d2")
     d.rectangle((0, 700, 1024, 1024), fill="#a98b6b")
     d.rectangle((640, 120, 940, 470), fill="#eef6fb", outline="#ffffff", width=14)
-    d.rounded_rectangle((60, 400, 580, 720), 30, fill="#d9c7a8")               # หัวเตียง
-    d.rounded_rectangle((60, 620, 580, 860), 24, fill="#fbfbf8")               # ผ้าปู
+    d.rounded_rectangle((60, 400, 580, 720), 30, fill="#d9c7a8")               # headboard
+    d.rounded_rectangle((60, 620, 580, 860), 24, fill="#fbfbf8")               # bedding
     d.rounded_rectangle((110, 560, 300, 660), 24, fill="#ffffff", outline="#dddddd", width=3)
     d.rounded_rectangle((340, 560, 530, 660), 24, fill="#ffffff", outline="#dddddd", width=3)
     d.rectangle((60, 830, 580, 910), fill="#cdb993")
-    d.rectangle((650, 680, 850, 900), fill="#4a2f1f")                          # โต๊ะข้างเตียง
+    d.rectangle((650, 680, 850, 900), fill="#4a2f1f")                          # nightstand
     for y in (700, 800):
         d.rectangle((665, y, 835, y + 80), outline="#2f1c11", width=4)
     lamp(d, 750, 500, "#e6d3b0")
@@ -41,7 +41,7 @@ def lounge(d):
     d.rectangle((0, 0, 1024, 640), fill="#e9e2d6")
     d.rectangle((0, 640, 1024, 1024), fill="#6f5b4a")
     d.rectangle((360, 130, 660, 330), fill="#3f6f77", outline="#c9a34a", width=10)
-    d.rounded_rectangle((250, 480, 780, 700), 40, fill="#8d9196")              # โซฟา
+    d.rounded_rectangle((250, 480, 780, 700), 40, fill="#8d9196")              # sofa
     d.rounded_rectangle((220, 580, 810, 780), 30, fill="#7d8186")
     d.rounded_rectangle((300, 520, 420, 640), 18, fill="#7a4b2c")
     d.rounded_rectangle((610, 520, 730, 640), 18, fill="#7a4b2c")
@@ -58,7 +58,7 @@ def livingroom(d):
     d.rectangle((60, 90, 330, 520), fill="#f7e9b8", outline="#ffffff", width=12)
     d.rounded_rectangle((520, 380, 980, 640), 30, fill="#b9643c")
     d.ellipse((90, 560, 960, 1000), fill="#efe8dc")
-    d.polygon([(250, 690), (780, 690), (860, 780), (170, 780)], fill="#9c6b3f") # โต๊ะกลาง
+    d.polygon([(250, 690), (780, 690), (860, 780), (170, 780)], fill="#9c6b3f") # coffee table
     d.rectangle((170, 780, 860, 810), fill="#7f5430")
     for x in (190, 815):
         d.rectangle((x, 810, x + 25, 950), fill="#5f3d22")
@@ -88,7 +88,7 @@ def main():
             if box:
                 ds.set_box(item["id"], list(box))
                 ds.set_caption(item["id"], caption, approve=True)
-        ds.create_version("4 ภาพแรก ภาพวาดตัวอย่าง")
+        ds.create_version("First 4 images, drawn examples")
         evalset.set_room(ws, "livingroom.png", photos["livingroom"])
         evalset.set_room_box(ws, "livingroom.png", [165, 685, 865, 955])
         shutil.rmtree(DEMO)

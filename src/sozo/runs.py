@@ -1,12 +1,12 @@
-"""บันทึกของแต่ละรอบเทรน
+"""The record of each training run
 
     runs/003-japandi-r16/
-        run.json                 สรุป: โปรไฟล์, เวอร์ชัน dataset, เวลา, คะแนน
-        profile.yaml             โปรไฟล์ตอนที่เทรน (สำเนา)
-        adapter.safetensors      ผลเทรน (baseline ไม่มี)
+        run.json                 summary: profile, dataset version, times, score
+        profile.yaml             the profile used for this run (a copy)
+        adapter.safetensors      the trained adapter (a baseline has none)
         checkpoints/, loss.json, train.log
         test/, holdout/          images/, tasks.json, answers.json, scores.json
-        report.html              รีพอร์ตไฟล์เดียว ส่งต่อได้
+        report.html              the report, one file you can share
 """
 
 from __future__ import annotations
@@ -27,24 +27,24 @@ DEFAULTS = {
 }
 
 
-# ---------------------------------------------------- โปรไฟล์
+# ---------------------------------------------------- profiles
 def parse_profile(ws: Workspace, text: str) -> dict:
     try:
         raw = yaml.safe_load(text) or {}
     except yaml.YAMLError as exc:
-        raise SozoError(f"โปรไฟล์เขียนผิดรูปแบบ YAML: {exc}") from None
+        raise SozoError(f"The profile is not valid YAML: {exc}") from None
     if not isinstance(raw, dict):
-        raise SozoError("โปรไฟล์ต้องเป็นรายการ ชื่อ: ค่า")
+        raise SozoError("The profile must be a list of name: value")
     if extra := set(raw) - {"style", "note", "advanced", *DEFAULTS}:
-        raise SozoError(f"โปรไฟล์มีหัวข้อที่ไม่รู้จัก: {', '.join(sorted(extra))}")
+        raise SozoError(f"The profile has unknown sections: {', '.join(sorted(extra))}")
     styles = Vocab.load(ws).styles
     if raw.get("style") not in styles:
-        raise SozoError(f"style ต้องเป็นหนึ่งใน {', '.join(styles)}")
+        raise SozoError(f"style must be one of {', '.join(styles)}")
     out = {"style": raw["style"], "note": raw.get("note") or "", "advanced": raw.get("advanced") or {}}
     for section, defaults in DEFAULTS.items():
         given = raw.get(section) or {}
         if extra := set(given) - set(defaults):
-            raise SozoError(f"{section} มีค่าที่ไม่รู้จัก: {', '.join(sorted(extra))} (ค่าอื่นของ OneTrainer ใส่ใน advanced)")
+            raise SozoError(f"{section} has unknown settings: {', '.join(sorted(extra))} (put other OneTrainer settings in advanced)")
         merged = {}
         for key, default in defaults.items():
             value = given.get(key, default)
@@ -58,13 +58,13 @@ def parse_profile(ws: Workspace, text: str) -> dict:
                 else:
                     merged[key] = type(default)(value)
             except (TypeError, ValueError):
-                raise SozoError(f"{section}.{key} = {value!r} ใช้ไม่ได้") from None
+                raise SozoError(f"{section}.{key} = {value!r} is not valid") from None
         out[section] = merged
     t = out["train"]
-    for ok, text_ in ((out["lora"]["rank"] > 0, "lora.rank ต้องมากกว่า 0"), (t["epochs"] > 0, "epochs ต้องมากกว่า 0"),
-                      (t["batch_size"] > 0, "batch_size ต้องมากกว่า 0"), (0 < t["learning_rate"] < 1, "learning_rate ต้องอยู่ระหว่าง 0 ถึง 1"),
-                      (t["resolution"] % 64 == 0 and t["resolution"] > 0, "resolution ต้องหารด้วย 64 ลงตัว"),
-                      (0 <= out["mask"]["outside_weight"] <= 1, "outside_weight ต้องอยู่ระหว่าง 0 ถึง 1")):
+    for ok, text_ in ((out["lora"]["rank"] > 0, "lora.rank must be more than 0"), (t["epochs"] > 0, "epochs must be more than 0"),
+                      (t["batch_size"] > 0, "batch_size must be more than 0"), (0 < t["learning_rate"] < 1, "learning_rate must be between 0 and 1"),
+                      (t["resolution"] % 64 == 0 and t["resolution"] > 0, "resolution must be a multiple of 64"),
+                      (0 <= out["mask"]["outside_weight"] <= 1, "outside_weight must be from 0 to 1")):
         if not ok:
             raise SozoError(text_)
     return out
@@ -73,12 +73,12 @@ def parse_profile(ws: Workspace, text: str) -> dict:
 def load_profile(ws: Workspace, name: str) -> dict:
     path = ws.profile_path(name)
     if not path.exists():
-        raise SozoError(f"ไม่พบโปรไฟล์ '{name}' (มี: {', '.join(ws.profiles())})")
+        raise SozoError(f"Profile '{name}' not found (found: {', '.join(ws.profiles())})")
     return parse_profile(ws, path.read_text(encoding="utf-8"))
 
 
 def onetrainer_config(profile: dict, model: str) -> dict:
-    """แปลงโปรไฟล์ของเราเป็น config ของ OneTrainer ({JOB} ถูกแทนด้วย path จริงบน target)"""
+    """Turn our profile into a OneTrainer config ({JOB} is replaced with the real path on the target)."""
     t, lora = profile["train"], profile["lora"]
     every = t["save_every_epochs"]
     cfg = {
@@ -87,7 +87,7 @@ def onetrainer_config(profile: dict, model: str) -> dict:
         "output_dtype": "FLOAT_16",
         "concepts": [{"name": "sozo", "path": "{JOB}/dataset", "seed": 42,
                       "image": {"enable_random_flip": t["random_flip"], "enable_crop_jitter": False}}],
-        # ใช้ mask เฟอร์นิเจอร์ของเราทุกครั้ง (ค่าเริ่มต้นของ OneTrainer สุ่มแทนด้วย mask เต็มภาพ 10%)
+        # always use our own furniture mask (by default OneTrainer swaps in a full-image mask 10% of the time)
         "masked_training": True, "unmasked_probability": 0.0, "unmasked_weight": profile["mask"]["outside_weight"],
         "aspect_ratio_bucketing": False, "resolution": str(t["resolution"]),
         "epochs": t["epochs"], "batch_size": t["batch_size"], "learning_rate": t["learning_rate"],
@@ -100,7 +100,7 @@ def onetrainer_config(profile: dict, model: str) -> dict:
     return merge(cfg, profile["advanced"])
 
 
-# ---------------------------------------------------- รอบเทรน
+# ---------------------------------------------------- runs
 class Runs:
     def __init__(self, ws: Workspace):
         self.ws, self.root = ws, ws.runs
@@ -114,7 +114,7 @@ class Runs:
     def get(self, run_id: str) -> dict:
         run = read_json(self.dir(run_id) / "run.json")
         if run is None:
-            raise SozoError(f"ไม่พบรอบ '{run_id}'")
+            raise SozoError(f"Run '{run_id}' not found")
         return run
 
     def update(self, run_id: str, **changes) -> dict:
@@ -146,21 +146,21 @@ class Runs:
 
     def create_baseline(self, style: str) -> dict:
         if style not in Vocab.load(self.ws).styles:
-            raise SozoError(f"ไม่มีสไตล์ {style}")
+            raise SozoError(f"There is no style named {style}")
         return self._create(f"baseline-{style}", {"kind": "baseline", "style": style, "profile_name": None, "profile": None,
-                                                  "dataset": None, "images": None, "note": "SDXL เปล่า ไม่มี adapter"})
+                                                  "dataset": None, "images": None, "note": "Plain SDXL, no adapter"})
 
     def adapter(self, run: dict, checkpoint: str | None = None) -> Path | None:
         if run["kind"] == "baseline":
             return None
         path = self.dir(run["id"]) / (f"checkpoints/{Path(checkpoint).name}.safetensors" if checkpoint else "adapter.safetensors")
         if not path.exists():
-            raise SozoError(f"รอบ {run['id']} ยังไม่มีไฟล์ adapter")
+            raise SozoError(f"Run {run['id']} has no adapter file yet")
         return path
 
     def adapter_choices(self) -> list[tuple[str, str]]:
-        """[(ข้อความ, ค่า)] ค่า = run_id หรือ run_id@checkpoint"""
-        out = [("SDXL เปล่า (ไม่มี adapter)", "none")]
+        """[(label, value)] where value = run_id or run_id@checkpoint"""
+        out = [("Plain SDXL (no adapter)", "none")]
         for r in reversed(self.all()):
             d = self.dir(r["id"])
             if (d / "adapter.safetensors").exists():
@@ -168,9 +168,9 @@ class Runs:
                 out += [(f"{r['id']} @ {c.stem}", f"{r['id']}@{c.stem}") for c in sorted((d / "checkpoints").glob("*.safetensors"))]
         return out
 
-    # ------------------------------------------------ เทียบคะแนน
+    # ------------------------------------------------ compare scores
     def baseline_for(self, run: dict, which: str = "test") -> dict | None:
-        """baseline ล่าสุดที่เทสด้วยเงื่อนไขเดียวกันเป๊ะ"""
+        """The newest baseline tested under exactly the same conditions"""
         mine = run.get(which)
         if not mine:
             return None
@@ -178,7 +178,7 @@ class Runs:
         return same[-1] if same else None
 
     def best(self, style: str) -> dict | None:
-        """รอบเทรนที่คะแนนสูงสุด เทียบเฉพาะรอบที่เทสด้วยเงื่อนไขเดียวกับรอบล่าสุด"""
+        """The training run with the highest score, among runs tested under the same conditions as the newest one"""
         scored = [r for r in self.all() if r["style"] == style and r["kind"] == "train" and r.get("test")]
         if not scored:
             return None
@@ -190,7 +190,7 @@ class Runs:
 def training_items(ws: Workspace, version: str, style: str) -> list[dict]:
     items = [i for i in Dataset(ws).version(version)["items"] if i["style"] == style]
     if not items:
-        raise SozoError(f"dataset {version} ไม่มีภาพสไตล์ {style}")
+        raise SozoError(f"Dataset {version} has no images in the style {style}")
     return items
 
 
@@ -208,7 +208,7 @@ def new_profile(ws: Workspace, name: str, text: str) -> Path:
     parse_profile(ws, text)
     clean = slugify(name)
     if not clean:
-        raise SozoError("ตั้งชื่อโปรไฟล์ก่อน")
+        raise SozoError("Give the profile a name first")
     path = ws.profile_path(clean)
     write_text(path, text)
     return path

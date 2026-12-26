@@ -1,8 +1,8 @@
-# คลังคำกลาง ใช้ชุดเดียวกันทั้ง caption ตอนเทรน, prompt ตอนเทส และคำถามที่ให้ Qwen ตอบ
-# ย้ายมาจาก autocheck/core/vocab.py ของโปรเจกต์เก่า
-#   materials: วัสดุ -> สีที่ใช้คู่กันได้ ([] = ไม่ใส่สี เพราะชื่อบอกสีอยู่แล้ว, any = ทุกสี)
-#   furniture: main = ส่วนหลักของชิ้นนั้น, optional = บางชิ้นไม่มีส่วนนี้
-#   styles: สีและวัสดุที่พบบ่อยในสไตล์ ใช้แยกคะแนนในสไตล์กับนอกสไตล์
+# The shared word list, used for training captions, test prompts and the questions Qwen answers
+# Moved from autocheck/core/vocab.py in the old project
+#   materials: material -> colors that go with it ([] = no color, because the name already says it; any = every color)
+#   furniture: main = the main part of the item, optional = some items do not have this part
+#   styles: colors and materials common in the style, used to split scores into inside and outside the style
 colors: [white, beige, gray, black, brown, dark blue, light green, gold]
 materials:
   light wood: []

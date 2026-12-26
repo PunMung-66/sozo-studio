@@ -1,34 +1,34 @@
-# ข้อมูลตัวอย่าง (EXAMPLE)
+# Example data
 
-ใช้ลองระบบเท่านั้น **ไม่ใช่ข้อมูลเทรนจริง** และแยกขาดจาก `workspace/` ของจริง
-ภาพห้องวาดด้วยโค้ดใน `tools/make_example.py` ไม่ใช่ภาพถ่าย จึงเผยแพร่ได้
+Only for trying the system. **This is not real training data**, and it is kept apart from your real `workspace/`.
+The rooms are drawn by code in `tools/make_example.py`. They are not photos, so they are free to share.
 
-## มีอะไรบ้าง
+## What is inside
 
-| ส่วน | รายละเอียด |
+| Part | Details |
 |---|---|
-| ภาพเทรน 5 รายการ จากภาพห้อง 2 ภาพ | เตียง โต๊ะข้างเตียง โคมไฟ โซฟา ทำเสร็จแล้ว ส่วนรายการที่ 5 (โคมไฟ) เว้นว่างไว้ให้ลองทำเอง |
-| dataset `v001` | 4 รายการที่เสร็จแล้ว |
-| ภาพเทส 1 ห้อง | โต๊ะกลาง ไม่ซ้ำกับภาพเทรน |
-| prompt | เทส 4 ข้อ, holdout 2 ข้อ |
-| โปรไฟล์ `demo` | รอบสั้น 5 epoch |
+| 5 training items, from 2 room images | Bed, nightstand, lamp and sofa are finished. Item 5 (a lamp) is empty so you can try it yourself. |
+| Dataset `v001` | The 4 finished items |
+| 1 test room | A coffee table, not used in training |
+| Prompts | 4 for the test, 2 for holdout |
+| Profile `demo` | A short run of 5 epochs |
 
-ตั้งชื่อสไตล์ว่า `demo` เพราะภาพเหล่านี้ไม่ใช่สไตล์ japandi, industrial หรือ glam
+The style is called `demo` because these images are not japandi, industrial or glam.
 
-## ลองทำตาม
+## Try it
 
 ```bash
 uv run sozo studio --example
 ```
 
-1. **Dataset** คลิกภาพ `0005` แล้วคลิก 2 มุมรอบโคมไฟตัวซ้าย
-2. พิมพ์ caption `lamp, white fabric shade` (หรือให้ Qwen ร่าง ถ้าตั้ง Ollama แล้ว) แล้วกดยืนยัน
-3. แท็บ **เวอร์ชัน** กดบันทึก จะได้ `v002`
-4. **Train** เลือกโปรไฟล์ `demo` แล้วกด "ตรวจก่อนเทรน"
-5. กดเริ่มเทรนได้หลังตั้งเครื่องเทรนแล้ว จบแล้วดูผลที่ **Report**
+1. **Dataset**: click image `0005`, then click 2 corners around the lamp on the left
+2. Type the caption `lamp, white fabric shade` (or let Qwen draft it if Ollama is set up), then approve it
+3. **Versions** tab: save, and you get `v002`
+4. **Train**: choose the profile `demo`, then click "Check before training"
+5. You can start training once a training server is set up. When it ends, see the result in **Report**.
 
-มีแค่ 4-5 รายการ คะแนนที่ได้จึงบอกแค่ว่าระบบทำงาน ไม่ได้บอกว่าโมเดลดี
+There are only 4 or 5 items, so the score only shows that the system works, not that the model is good.
 
-## เริ่มใหม่
+## Start over
 
-ครั้งแรกที่เปิด ระบบคัดลอก `examples/demo` ไปที่ `workspace-example/` ลบโฟลเดอร์ `workspace-example/` แล้วเปิดใหม่ จะกลับเป็นเหมือนเดิม
+The first time you open it, the system copies `examples/demo` to `workspace-example/`. Delete the `workspace-example/` folder and open it again to go back to the start.

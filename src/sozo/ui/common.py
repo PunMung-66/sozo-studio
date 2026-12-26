@@ -1,4 +1,4 @@
-"""ของที่ทุกหน้าใช้ร่วมกัน"""
+"""Things every page uses"""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ CSS = """
 .gradio-container{max-width:1240px!important;width:100%!important;margin:auto!important}
 .gradio-container main{width:100%!important;max-width:100%!important}
 .sozo-banner{background:#fdf0d5;color:#5b3a00;border:1px solid #e8c98a;border-radius:8px;padding:8px 14px}
+.sozo-banner strong{color:inherit!important}
 .sozo-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
 .sozo-card{border:1px solid var(--border-color-primary);border-radius:10px;padding:14px 16px;background:var(--block-background-fill)}
 .sozo-card b{display:block;font-size:28px;line-height:1.25;font-variant-numeric:tabular-nums}
@@ -32,20 +33,20 @@ THEME = gr.themes.Soft(primary_hue="orange", neutral_hue="stone",
 
 
 def friendly(fn):
-    """ข้อผิดพลาดของเราแสดงเป็นข้อความอ่านรู้เรื่อง แทน Error เฉย ๆ"""
+    """Show our own errors as a clear message instead of just 'Error'."""
     @functools.wraps(fn)
     def inner(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
         except SozoError as exc:
-            raise gr.Error(str(exc), title="ทำไม่ได้", print_exception=False) from None
+            raise gr.Error(str(exc), title="That did not work", print_exception=False) from None
     return inner
 
 
 def banner(ws: Workspace) -> None:
     if ws.is_example:
-        gr.HTML("<div class=sozo-banner><strong>EXAMPLE</strong> ข้อมูลตัวอย่าง แยกจากข้อมูลจริง "
-                "ใช้ลองกดเล่นเท่านั้น</div>")
+        gr.HTML("<div class=sozo-banner><strong>EXAMPLE</strong> Example data, kept apart from your real data. "
+                "Only for trying things out.</div>")
 
 
 def jobs_html(ws: Workspace, limit: int = 8, only_active: bool = False) -> str:
@@ -59,4 +60,4 @@ def jobs_html(ws: Workspace, limit: int = 8, only_active: bool = False) -> str:
         kind = KINDS[j["kind"]] + (" holdout" if j.get("set") == "holdout" else "")
         rows += (f"<div class=sozo-job><div><strong>{kind}</strong> {escape(j.get('run') or '')}</div>"
                  f"<div>{STATUS[j['status']]}</div><div>{text} {bar}</div></div>")
-    return rows or "<p>ไม่มีงานในคิว</p>"
+    return rows or "<p>No jobs in the queue</p>"

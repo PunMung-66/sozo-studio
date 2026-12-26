@@ -1,4 +1,4 @@
-"""รีพอร์ตของแต่ละรอบเป็น HTML ไฟล์เดียว เปิดในเบราว์เซอร์หรือส่งต่อได้เลย"""
+"""The report for each run: one HTML file you can open in a browser or send to someone"""
 
 from __future__ import annotations
 
@@ -56,20 +56,20 @@ def section(ws: Workspace, folder: Path, base_folder: Path | None) -> str:
     out = []
     weak = weakest(s)
     if weak:
-        out.append("<h2>จุดที่อ่อนที่สุด</h2><p>ควรเก็บภาพเทรนเพิ่มในเรื่องเหล่านี้</p><table>" + "".join(
-            f"<tr><td>{escape(k)}</td><td>{v}%</td><td>{n} คำถาม</td></tr>" for k, v, n in weak) + "</table>")
+        out.append("<h2>Weakest points</h2><p>Collect more training images for these</p><table>" + "".join(
+            f"<tr><td>{escape(k)}</td><td>{v}%</td><td>{n} questions</td></tr>" for k, v, n in weak) + "</table>")
     for g, title in GROUPS.items():
         rows = s["groups"].get(g)
         if not rows:
             continue
-        head = "<th>baseline</th><th>ต่าง</th>" if base else ""
+        head = "<th>baseline</th><th>difference</th>" if base else ""
         body = ""
         for k, v in rows.items():
             b = base["groups"].get(g, {}).get(k) if base else None
             extra = f"<td>{b['score']}%</td><td>{v['score'] - b['score']:+.1f}</td>" if b else ("<td></td><td></td>" if base else "")
             body += (f"<tr><td>{escape(k)}</td><td>{v['score']}% <span class=bar style='width:{v['score'] * 1.2:.0f}px'></span></td>"
                      f"{extra}<td>{v['n']}</td></tr>")
-        out.append(f"<h2>แยกตาม{title}</h2><div class=scroll><table><tr><th></th><th>คะแนน</th>{head}<th>จำนวนคำถาม</th></tr>{body}</table></div>")
+        out.append(f"<h2>By {title.lower()}</h2><div class=scroll><table><tr><th></th><th>score</th>{head}<th>questions</th></tr>{body}</table></div>")
     tasks = {t["id"]: t for t in read_json(folder / "tasks.json")}
     worst = sorted(s["per_image"].items(), key=lambda kv: kv[1]["score"])[:12]
     cards = ""
@@ -77,7 +77,7 @@ def section(ws: Workspace, folder: Path, base_folder: Path | None) -> str:
         wrong = "<br>".join(escape(q) for q in r["wrong"][:4])
         cards += (f"<div class=shot><div class=pair>{_img(ws.data / tasks[image_id]['image'])}{_img(folder / 'images' / f'{image_id}.png')}</div>"
                   f"<div><b>{r['score']}%</b> {escape(r['prompt'])}<br><span class=warn>{wrong}</span></div></div>")
-    out.append(f"<h2>12 ภาพที่คะแนนต่ำสุด</h2><p>ซ้าย: ห้องเดิม ขวา: ที่โมเดลสร้าง ข้อความสีส้มคือคำถามที่ Qwen ตอบว่าไม่ใช่</p><div class=grid>{cards}</div>")
+    out.append(f"<h2>12 images with the lowest scores</h2><p>Left: the original room. Right: the generated image. Orange text shows the questions Qwen answered no to.</p><div class=grid>{cards}</div>")
     return "".join(out)
 
 
@@ -85,26 +85,26 @@ def write(ws: Workspace, run_id: str) -> Path:
     runs = Runs(ws)
     run, folder = runs.get(run_id), runs.dir(run_id)
     big, body = "", ""
-    for which, title in (("test", "คะแนนเทส"), ("holdout", "คะแนน holdout")):
+    for which, title in (("test", "Test score"), ("holdout", "Holdout score")):
         r = run.get(which)
         if not r:
             continue
         base = runs.baseline_for(run, which) if run["kind"] == "train" else None
-        diff = f"{r['score'] - base[which]['score']:+.1f} จาก baseline" if base else "ยังไม่มี baseline ให้เทียบ" if run["kind"] == "train" else ""
-        big += f"<div>{title}<b>{r['score']}%</b><span>{diff}{' (เทสเร็ว)' if r['quick'] else ''}</span></div>"
+        diff = f"{r['score'] - base[which]['score']:+.1f} vs baseline" if base else "no baseline to compare yet" if run["kind"] == "train" else ""
+        big += f"<div>{title}<b>{r['score']}%</b><span>{diff}{' (quick test)' if r['quick'] else ''}</span></div>"
         if r["fake"]:
-            body += "<p class=warn>คะแนนนี้มาจากตัวตรวจปลอม ใช้ลองระบบเท่านั้น</p>"
+            body += "<p class=warn>This score comes from a fake checker. It is only for trying the system.</p>"
         body += section(ws, folder / which, runs.dir(base["id"]) / which if base else None)
     if t := run.get("train"):
-        big += f"<div>เวลาเทรน<b>{t['seconds'] / 60:.0f} นาที</b><span>{escape(str(t['gpu'].get('device', '')))}</span></div>"
+        big += f"<div>Training time<b>{t['seconds'] / 60:.0f} min</b><span>{escape(str(t['gpu'].get('device', '')))}</span></div>"
         body += "<h2>loss</h2>" + loss_svg(read_json(folder / "loss.json", []))
     if run["profile"]:
-        rows = [("dataset", f"{run['dataset']} ({run['images']} ภาพ)"), ("โปรไฟล์", run["profile_name"])]
+        rows = [("dataset", f"{run['dataset']} ({run['images']} images)"), ("profile", run["profile_name"])]
         rows += [(f"{s}.{k}", v) for s in ("lora", "train", "mask", "advanced") for k, v in run["profile"][s].items()]
-        body += "<h2>ค่าที่ใช้เทรน</h2><table>" + "".join(f"<tr><td>{escape(str(k))}</td><td>{escape(str(v))}</td></tr>" for k, v in rows) + "</table>"
+        body += "<h2>Training settings</h2><table>" + "".join(f"<tr><td>{escape(str(k))}</td><td>{escape(str(v))}</td></tr>" for k, v in rows) + "</table>"
     html = (f"<!doctype html><html lang=th><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<title>{escape(run['id'])}</title><style>{CSS}</style><main><h1>{escape(run['id'])}</h1>"
-            f"<p>สไตล์ {escape(run['style'])} · {escape(run['created'])} · {escape(run['note'] or '')}</p><div class=big>{big}</div>{body}</main></html>")
+            f"<p>Style {escape(run['style'])} · {escape(run['created'])} · {escape(run['note'] or '')}</p><div class=big>{big}</div>{body}</main></html>")
     path = folder / "report.html"
     write_text(path, html)
     return path

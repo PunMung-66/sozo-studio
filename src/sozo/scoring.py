@@ -1,4 +1,4 @@
-"""ให้คะแนนภาพเทสแบบ DSG: yes = 1, no / ไม่ชัด / ข้าม = 0 ทุกคำถามน้ำหนักเท่ากัน"""
+"""Score test images the DSG way: yes = 1; no, unclear or skipped = 0; every question counts the same"""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from .images import crop_around
 from .qwen import Qwen
 from .vocab import Vocab
 
-GROUPS = {"type": "ชนิดคำถาม", "part": "ส่วนของเฟอร์นิเจอร์", "furniture": "เฟอร์นิเจอร์", "style_group": "สไตล์",
-          "length": "ความยาว prompt"}
+GROUPS = {"type": "Question type", "part": "Furniture part", "furniture": "Furniture", "style_group": "Style",
+          "length": "Prompt length"}
 
 
 def pct(yes: float, total: float) -> float:
@@ -21,7 +21,7 @@ def pct(yes: float, total: float) -> float:
 
 
 def check_images(ws: Workspace, folder: Path, progress=lambda done, total: None, cancelled=lambda: False) -> dict:
-    """ให้ Qwen ตอบทุกภาพ บันทึกทีละภาพ หยุดแล้วทำต่อได้"""
+    """Ask Qwen about every image. Each image is saved as it is done, so it can stop and carry on later."""
     tasks, qwen = read_json(folder / "tasks.json"), Qwen(ws)
     checker = {k: v for k, v in qwen.cfg.items() if k != "host"}
     path = folder / "answers.json"
@@ -52,7 +52,7 @@ def score(ws: Workspace, folder: Path, style: str) -> dict:
         yes_all, total = yes_all + yes, total + len(got)
         for a in got:
             unclear += a["answer"] is None
-            keys = {"type": {"furniture": "มีของชิ้นนั้น", "part": "มีส่วนนั้น", "color": "สี", "material": "วัสดุ"}[a["type"]],
+            keys = {"type": {"furniture": "item is there", "part": "part is there", "color": "color", "material": "material"}[a["type"]],
                     "part": f"{t['meta']['furniture']} {a['part']}" if a["part"] else None,
                     "furniture": t["meta"]["furniture"], "length": t["meta"]["length"],
                     "style_group": vocab.style_group(style, t["meta"]["style"], a)}

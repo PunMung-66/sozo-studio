@@ -1,12 +1,12 @@
-"""เครื่องเทรน (target): ส่งไฟล์ เริ่มงาน ดูสถานะ ดึงผลกลับ
+"""The training server (target): send files, start jobs, check progress, get results
 
-ใช้ ssh + rsync ที่มีอยู่ใน Linux/WSL และทำงานแบบเดียวกันถ้า target เป็นเครื่องนี้เอง (type: local)
-งานรันต่อเองบน target แม้ปิด Sozo Studio หรือเน็ตหลุด เปิดใหม่แล้วระบบตามต่อให้
+Uses the ssh and rsync that come with Linux/WSL. Works the same way when the target is this computer (type: local).
+Jobs keep running on the target even if Sozo Studio is closed or the network drops. Open it again and it picks them up.
 
-โฟลเดอร์บน target
-    <workdir>/OneTrainer, venv     ติดตั้งครั้งเดียวด้วย `sozo server setup`
-    <workdir>/store                ภาพและ adapter ที่ส่งไปแล้ว ไม่ส่งซ้ำ
-    <workdir>/jobs/<id>            แต่ละงาน
+Folders on the target
+    <workdir>/OneTrainer, venv     installed once with `sozo server setup`
+    <workdir>/store                images and adapters already sent, never sent twice
+    <workdir>/jobs/<id>            each job
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ SETUP = Path(__file__).parent / "worker/setup_target.sh"
 
 
 class Offline(SozoError):
-    """ติดต่อเครื่องไม่ได้ตอนนี้ (งานบนเครื่องอาจยังรันอยู่)"""
+    """The server cannot be reached right now (its jobs may still be running)."""
 
 
 class Target:
@@ -34,10 +34,10 @@ class Target:
         if self.ssh:
             for key in ("host", "user"):
                 if not self.cfg.get(key) or str(self.cfg[key]).startswith("-"):
-                    raise SozoError(f"เครื่อง {self.name} ใน servers.yaml ยังไม่มี {key} ที่ถูกต้อง")
+                    raise SozoError(f"The server {self.name} has no valid {key} in servers.yaml")
         self._home: str | None = None
 
-    # ------------------------------------------------ พื้นฐาน
+    # ------------------------------------------------ basics
     def _ssh(self) -> list[str]:
         opts = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
                 "-o", "StrictHostKeyChecking=accept-new", "-o", "ControlMaster=auto",
@@ -55,16 +55,16 @@ class Target:
         try:
             r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, errors="replace")
         except subprocess.TimeoutExpired:
-            raise Offline(f"เครื่อง {self.name} ไม่ตอบภายใน {timeout} วินาที") from None
+            raise Offline(f"The server {self.name} did not answer within {timeout} seconds") from None
         if self.ssh and r.returncode == 255:
-            raise Offline(f"เข้าเครื่อง {self.name} ({self.address}) ไม่ได้: {r.stderr.strip()[-200:]}")
+            raise Offline(f"Cannot connect to {self.name} ({self.address}): {r.stderr.strip()[-200:]}")
         if check and r.returncode != 0:
-            raise SozoError(f"คำสั่งบน {self.name} ไม่สำเร็จ: {(r.stderr or r.stdout).strip()[-400:]}")
+            raise SozoError(f"A command failed on {self.name}: {(r.stderr or r.stdout).strip()[-400:]}")
         return r
 
     @property
     def home(self) -> str:
-        """path เต็มของ workdir บน target"""
+        """Full path of workdir on the target"""
         if self._home is None:
             wd = str(self.cfg.get("workdir", "~/sozo-worker"))
             path = '"$HOME"/' + shlex.quote(wd[2:]) if wd.startswith("~/") else shlex.quote(wd)
@@ -76,19 +76,19 @@ class Target:
         try:
             r = subprocess.run(base + args, capture_output=True, text=True, timeout=timeout, errors="replace")
         except subprocess.TimeoutExpired:
-            raise Offline(f"ส่งไฟล์กับ {self.name} นานเกินไป") from None
+            raise Offline(f"Copying files with {self.name} took too long") from None
         except FileNotFoundError:
-            raise SozoError("เครื่องนี้ยังไม่มี rsync สั่ง `sudo apt install rsync openssh-client`") from None
+            raise SozoError("rsync is not installed on this computer. Run `sudo apt install rsync openssh-client`.") from None
         if r.returncode in (12, 30, 35, 255):
-            raise Offline(f"ส่งไฟล์กับ {self.name} ไม่สำเร็จ: {r.stderr.strip()[-200:]}")
+            raise Offline(f"Could not copy files with {self.name}: {r.stderr.strip()[-200:]}")
         if r.returncode != 0:
-            raise SozoError(f"rsync กับ {self.name} ไม่สำเร็จ: {r.stderr.strip()[-300:]}")
+            raise SozoError(f"rsync with {self.name} failed: {r.stderr.strip()[-300:]}")
 
     def _at(self, rel: str) -> str:
         path = f"{self.home}/{rel}"
         return f"{self.address}:{path}" if self.ssh else path
 
-    # ------------------------------------------------ ส่งงาน
+    # ------------------------------------------------ send jobs
     def push_objects(self, data: Path, rels: list[str]) -> None:
         with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
             f.write("\n".join(sorted(set(rels))) + "\n")
@@ -134,28 +134,28 @@ class Target:
     def stop(self, job_id: str) -> None:
         self.run(f"cd {shlex.quote(f'{self.home}/jobs/{job_id}')} && p=$(cat pid) && kill -TERM -- -$p", check=False)
 
-    # ------------------------------------------------ ติดตั้งและตรวจ
+    # ------------------------------------------------ setup and checks
     def check(self) -> list[tuple[bool, str]]:
-        """[(ผ่านไหม, ข้อความ)]"""
-        out = [(True, f"เข้าเครื่อง {self.name} ได้ โฟลเดอร์ทำงาน {self.home}")]
+        """[(passed, message)]"""
+        out = [(True, f"Connected to {self.name}. Work folder: {self.home}")]
         r = self.run("nvidia-smi --query-gpu=index,name,memory.total,memory.used,driver_version --format=csv,noheader", check=False)
         gpus = r.stdout.strip().splitlines() if r.returncode == 0 else []
-        out += [(True, "GPU " + g) for g in gpus] or [(False, "ไม่พบ GPU NVIDIA (nvidia-smi ใช้ไม่ได้)")]
+        out += [(True, "GPU " + g) for g in gpus] or [(False, "No NVIDIA GPU found (nvidia-smi does not work)")]
         free = self.run(f"df -BG --output=avail {shlex.quote(self.home)} | tail -1").stdout.strip().rstrip("G")
-        out.append((int(free or 0) >= 40, f"พื้นที่ว่าง {free} GB (ควรมีอย่างน้อย 40 GB)"))
+        out.append((int(free or 0) >= 40, f"Free space: {free} GB (should be at least 40 GB)"))
         ready = self.run(f"test -f {shlex.quote(self.home)}/OneTrainer/scripts/train.py && "
                          f"{shlex.quote(str(self.cfg.get('python') or self.home + '/venv/bin/python'))} -c "
                          "'import torch, diffusers, peft; print(torch.__version__, torch.cuda.is_available())'",
                          check=False, timeout=180)
         if ready.returncode != 0:
-            out.append((False, "ยังไม่ได้ติดตั้ง OneTrainer สั่ง `uv run sozo server setup`"))
+            out.append((False, "OneTrainer is not installed. Run `uv run sozo server setup`."))
         else:
             torch, cuda = ready.stdout.split()[-2:]
-            out.append((cuda == "True", f"OneTrainer พร้อม (torch {torch}, ใช้ GPU {'ได้' if cuda == 'True' else 'ไม่ได้'})"))
+            out.append((cuda == "True", f"OneTrainer is installed (torch {torch}, GPU {'works' if cuda == 'True' else 'does not work'})"))
         return out
 
     def setup(self) -> int:
-        """ติดตั้ง OneTrainer แสดงผลสดบนหน้าจอ"""
+        """Install OneTrainer and show the output live."""
         home = shlex.quote(self.home)
         self._rsync([str(SETUP), self._at("setup_target.sh")])
         cmd = f"bash {home}/setup_target.sh {home}"

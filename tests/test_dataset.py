@@ -11,8 +11,8 @@ def photo(tmp_path):
     im = Image.new("RGB", (2000, 1200), "white")
     im.paste("red", (0, 0, 400, 1200))
     exif = Image.Exif()
-    im.save(tmp_path / "ห้อง.jpg", exif=exif)
-    return tmp_path / "ห้อง.jpg"
+    im.save(tmp_path / "rööm.jpg", exif=exif)
+    return tmp_path / "rööm.jpg"
 
 
 def test_photo_goes_from_raw_to_a_version(ws, photo):
@@ -25,18 +25,18 @@ def test_photo_goes_from_raw_to_a_version(ws, photo):
     assert mask_box(load_object(ws, item["mask"])) == [100, 200, 300, 400] and stage(item) == "caption"
     assert stage(ds.set_caption(item["id"], " Nightstand,  dark wood BODY ")) == "review"
     assert stage(ds.set_caption(item["id"], "nightstand, dark wood body", approve=True)) == "ready"
-    v = ds.create_version("เพิ่ม")
+    v = ds.create_version("more")
     assert v["name"] == "v002" and len(v["items"]) == 5
-    assert ds.diff("v001", "v002")["เพิ่ม"] == [item["id"]]
+    assert ds.diff("v001", "v002")["added"] == [item["id"]]
     with pytest.raises(SozoError):
-        ds.create_version("ซ้ำ")
+        ds.create_version("same again")
 
 
 def test_changing_the_crop_drops_the_old_mask(ws, photo):
     ds = Dataset(ws)
     item = ds.set_box(ds.import_photo(photo, "demo", "lamp")["id"], [0, 0, 100, 100])
     assert ds.recrop(item["id"], 0.0, 1.0)["mask"] is None
-    assert load_object(ws, ds.get(item["id"])["image"]).getpixel((5, 5))[1] < 60       # เห็นแถบแดงทางซ้าย
+    assert load_object(ws, ds.get(item["id"])["image"]).getpixel((5, 5))[1] < 60       # the red strip on the left shows
 
 
 def test_old_versions_do_not_change_and_can_come_back(ws):

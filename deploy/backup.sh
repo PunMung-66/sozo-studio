@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# สำรอง workspace ขึ้น Google Drive ไฟล์ที่ถูกลบหรือแก้จะย้ายไปโฟลเดอร์ old/<วันที่> ไม่หายทันที
+# Back up the workspace to Google Drive. Deleted or changed files move to old/<date> instead of disappearing.
 set -euo pipefail
 set -a; . /opt/sozo-studio/.env; set +a
 remote="${SOZO_BACKUP:-gdrive:sozo-backup}"

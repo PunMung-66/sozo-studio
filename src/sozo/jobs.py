@@ -1,7 +1,7 @@
-"""คิวงาน: เทรน -> สร้างภาพเทส -> ให้คะแนน -> รีพอร์ต และงาน Playground
+"""The job queue: train -> generate test images -> score -> report, and Playground jobs
 
-งานเก็บเป็นไฟล์ jobs/*.json มีตัวรันคิวได้ทีละตัวต่อ workspace (หน้าเว็บหรือคำสั่ง sozo ใครเปิดก่อน)
-งาน GPU ทำทีละงานต่อเครื่อง งานให้คะแนนทำบนเครื่องนี้ขนานกันไปได้
+Jobs are stored as jobs/*.json. Only one program runs the queue per workspace (the web page or a sozo command, whichever started first).
+GPU jobs run one at a time per server. Scoring runs on this computer, at the same time.
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ from .qwen import Qwen
 from .remote import Offline, Target
 from .runs import Runs, training_items, training_payload
 
-KINDS = {"train": "เทรน", "generate": "สร้างภาพเทส", "score": "ให้คะแนน", "play": "Playground"}
-STATUS = {"queued": "รอคิว", "running": "กำลังทำ", "done": "เสร็จ", "failed": "พัง", "cancelled": "ยกเลิก", "skipped": "ข้าม"}
+KINDS = {"train": "Train", "generate": "Generate test images", "score": "Score", "play": "Playground"}
+STATUS = {"queued": "Waiting", "running": "Running", "done": "Done", "failed": "Failed", "cancelled": "Cancelled", "skipped": "Skipped"}
 ACTIVE = ("queued", "running")
 
 
@@ -37,16 +37,16 @@ class Queue:
         self.ws, self.root = ws, ws.jobs
         self.root.mkdir(parents=True, exist_ok=True)
 
-    # ------------------------------------------------ รายการงาน
+    # ------------------------------------------------ job list
     def all(self) -> list[dict]:
-        """เรียงตามเวลาที่สั่ง งานชุดเดียวกันเรียงตามลำดับขั้นตอน"""
+        """Sorted by time. Jobs from the same run are in step order."""
         jobs = [j for p in self.root.glob("*.json") if p.stat().st_size and (j := read_json(p))]
         return sorted(jobs, key=lambda j: (j["created"], list(KINDS).index(j["kind"])))
 
     def get(self, job_id: str) -> dict:
         job = read_json(self.root / f"{Path(job_id).name}.json")
         if job is None:
-            raise SozoError(f"ไม่พบงาน {job_id}")
+            raise SozoError(f"Job {job_id} not found")
         return job
 
     def update(self, job_id: str, **changes) -> dict:
@@ -71,7 +71,7 @@ class Queue:
         write_json(path, job)
         return job
 
-    # ------------------------------------------------ สั่งงาน
+    # ------------------------------------------------ add jobs
     def add_test(self, run: dict, which: str = "test", quick: bool = False, target: str | None = None, after: str | None = None) -> list[dict]:
         target, _ = self.ws.server(target)
         gen = self._add("generate", target, after, run=run["id"], set=which, quick=quick)
@@ -84,9 +84,9 @@ class Queue:
 
     def add_play(self, image, mask, prompt: str, style: str, adapters: list[str], seeds: list[int], scale: float = 1.0) -> dict:
         if not (prompt.strip() and adapters and seeds):
-            raise SozoError("ต้องมี prompt และเลือกอย่างน้อย 1 adapter")
+            raise SozoError("Write a prompt and choose at least 1 adapter")
         runs = Runs(self.ws)
-        for a in adapters:       # เช็กก่อนว่ามีไฟล์จริง
+        for a in adapters:       # check that the files exist first
             if a != "none":
                 run_id, _, ck = a.partition("@")
                 runs.adapter(runs.get(run_id), ck or None)
@@ -104,10 +104,10 @@ class Queue:
             (self.root / f"{job['id']}.cancel").touch()
 
     def retry(self, job_id: str) -> None:
-        """ทำงานที่พังใหม่ พร้อมงานที่ต่อจากมัน (ภาพที่สร้างหรือให้คะแนนไปแล้วไม่ทำซ้ำ)"""
+        """Run a failed job again, with the jobs that follow it (images already generated or scored are kept)."""
         job = self.get(job_id)
         if job["status"] in ACTIVE or job["status"] == "done":
-            raise SozoError("งานนี้ยังทำอยู่หรือเสร็จแล้ว")
+            raise SozoError("This job is still running or already done")
         (self.root / f"{job['id']}.cancel").unlink(missing_ok=True)
         self.update(job_id, status="queued", error="", stage="", started_remote=False)
         self._run_status(job, "queued")
@@ -119,9 +119,9 @@ class Queue:
         if job.get("run"):
             Runs(self.ws).update(job["run"], status=status)
 
-    # ------------------------------------------------ ตัวรันคิว
+    # ------------------------------------------------ queue runner
     def serve(self, stop: threading.Event | None = None, until_idle: bool = False, log=lambda text: None) -> bool:
-        """คืน False ถ้ามีตัวอื่นรันคิวนี้อยู่แล้ว"""
+        """Returns False if another program is already running this queue."""
         lock = open(self.root / ".lock", "w")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -170,14 +170,14 @@ class Queue:
     def _work(self, job_id: str, stop: threading.Event, log) -> None:
         job = self.update(job_id, status="running", started=self.get(job_id).get("started") or now())
         name = f"{KINDS[job['kind']]} {job.get('run', '')}".strip()
-        log(f"เริ่ม {name}")
+        log(f"Started: {name}")
         self._run_status(job, "running")
         try:
             finished = getattr(self, f"_do_{job['kind']}")(job, stop)
         except Cancelled:
             self.update(job_id, status="cancelled", finished=now())
             self._run_status(job, "cancelled")
-            log(f"ยกเลิก {name}")
+            log(f"Cancelled: {name}")
             return
         except Exception as exc:
             text = str(exc) if isinstance(exc, SozoError) else f"{type(exc).__name__}: {exc}"
@@ -186,21 +186,21 @@ class Queue:
                     f.write("\n" + traceback.format_exc())
             self.update(job_id, status="failed", error=text, finished=now())
             self._run_status(job, "failed")
-            log(f"พัง {name}: {text}")
-            notify(f"❌ {name} พัง: {text[:300]}")
+            log(f"Failed: {name}: {text}")
+            notify(f"❌ {name} failed: {text[:300]}")
             return
-        if finished is False:        # ปิดโปรแกรมกลางคัน งานบน target ยังรันอยู่ เปิดใหม่แล้วตามต่อ
+        if finished is False:        # the program is closing; the job keeps running on the target and is picked up again next time
             return
         self.update(job_id, status="done", finished=now())
         self._run_status(job, "done")
-        log(f"เสร็จ {name}")
+        log(f"Done: {name}")
         if job["kind"] in ("train", "score"):
             result = Runs(self.ws).get(job["run"]).get(job.get("set", "")) or {}
-            notify(f"✅ {name} เสร็จ" + (f" คะแนน {result['score']}%" if result else ""))
+            notify(f"✅ {name} done" + (f", score {result['score']}%" if result else ""))
 
-    # ------------------------------------------------ งานแต่ละชนิด
+    # ------------------------------------------------ each kind of job
     def _remote(self, job: dict, stop: threading.Event, prepare) -> Target | None:
-        """ส่งงานไป target แล้วรอจนจบ คืน None ถ้าโปรแกรมนี้กำลังปิด"""
+        """Send a job to the target and wait for it to end. Returns None if this program is closing."""
         target, wait, cancel = Target(self.ws, job["target"]), 2, self.root / f"{job['id']}.cancel"
         while True:
             if stop.is_set():
@@ -212,25 +212,25 @@ class Queue:
                     cancel.unlink(missing_ok=True)
                     raise Cancelled
                 if not self.get(job["id"])["started_remote"]:
-                    self.update(job["id"], stage=f"กำลังส่งไฟล์ไป {target.name}")
+                    self.update(job["id"], stage=f"Sending files to {target.name}")
                     target.start(job["id"], prepare(target))
-                    self.update(job["id"], started_remote=True, stage="เริ่มบนเครื่องเทรนแล้ว")
+                    self.update(job["id"], started_remote=True, stage="Started on the training server")
                 p = target.poll(job["id"])
             except Offline as exc:
                 if cancel.exists():
                     cancel.unlink(missing_ok=True)
-                    raise SozoError(f"ยกเลิกแล้ว แต่ติดต่อเครื่องไม่ได้ งานบนเครื่องอาจยังรันอยู่ ({exc})") from None
-                self.update(job["id"], stage=f"{exc} (จะลองใหม่เอง)")
+                    raise SozoError(f"Cancelled, but the server cannot be reached. The job may still be running there. ({exc})") from None
+                self.update(job["id"], stage=f"{exc} (will try again)")
                 wait = min(wait * 2, 60)
                 stop.wait(wait)
                 continue
             if p["log"]:
                 write_text(self.log_path(job["id"]), p["log"])
             if p["state"] == "missing":
-                raise SozoError(f"ไม่พบโฟลเดอร์งานบน {target.name} อาจถูกลบไป กดทำใหม่ได้")
+                raise SozoError(f"The job folder on {target.name} is gone. It may have been deleted. You can run the job again.")
             if p["state"] == "failed":
                 lines = [x for x in p["log"].strip().splitlines() if x.strip()]
-                raise SozoError("งานบนเครื่องเทรนพัง: " + (lines[-1][:300] if lines else "ไม่มี log (เครื่องอาจรีสตาร์ต)"))
+                raise SozoError("The job failed on the training server: " + (lines[-1][:300] if lines else "there is no log (the server may have restarted)"))
             g = p["progress"]
             self.update(job["id"], stage=g.get("stage", ""), done=g.get("done", 0), total=g.get("total", 0))
             if p["state"] == "done":
@@ -250,7 +250,7 @@ class Queue:
         target = self._remote(job, stop, prepare)
         if target is None:
             return False
-        self.update(job["id"], stage="กำลังดึงผลกลับ")
+        self.update(job["id"], stage="Getting the results")
         target.pull(job["id"], "out/", folder)
         target.pull(job["id"], "log.txt", folder)
         (folder / "log.txt").replace(folder / "train.log")
@@ -268,7 +268,7 @@ class Queue:
         seeds = gen["seeds"][:1] if job["quick"] else gen["seeds"]
         tasks = evalset.plan(self.ws, job["set"], run["style"], seeds, "run" if adapter else None)
         mark = evalset.fingerprint(self.ws, [{**t, "adapter": None} for t in tasks])
-        if folder.exists() and read_json(folder / "mark.json") != mark:     # เทสใหม่ด้วยเงื่อนไขอื่น เก็บผลเก่าไว้
+        if folder.exists() and read_json(folder / "mark.json") != mark:     # tested again under other conditions: keep the old results
             folder.rename(folder.with_name(f"{job['set']}-old-{time.strftime('%Y%m%d-%H%M%S')}"))
         write_json(folder / "tasks.json", tasks)
         write_json(folder / "mark.json", mark)
@@ -284,7 +284,7 @@ class Queue:
         target = self._remote(job, stop, prepare)
         if target is None:
             return False
-        self.update(job["id"], stage="กำลังดึงภาพกลับ")
+        self.update(job["id"], stage="Getting the images")
         target.pull(job["id"], "out/images/", folder / "images")
 
     def _do_score(self, job: dict, stop) -> bool | None:
@@ -298,7 +298,7 @@ class Queue:
         def progress(done, total):
             if done == total or time.time() - last[0] > 1:
                 last[0] = time.time()
-                self.update(job["id"], stage="Qwen กำลังตรวจภาพ", done=done, total=total)
+                self.update(job["id"], stage="Qwen is checking the images", done=done, total=total)
 
         scoring.check_images(self.ws, folder, progress, lambda: flag.exists() or stop.is_set())
         if flag.exists():
@@ -334,13 +334,13 @@ class Queue:
 
     def play_images(self, job: dict) -> list[tuple[str, str]]:
         d = self.ws.playground / job["id"]
-        return [(str(p), f"{a if a != 'none' else 'SDXL เปล่า'} · seed {s}") for n, a in enumerate(job["adapters"])
+        return [(str(p), f"{a if a != 'none' else 'Plain SDXL'} · seed {s}") for n, a in enumerate(job["adapters"])
                 for s in job["seeds"] if (p := d / f"{n}_{s}.png").exists()]
 
 
-# ---------------------------------------------------- ตรวจก่อนเทรน
+# ---------------------------------------------------- checks before training
 def preflight(ws: Workspace, profile: dict, version: str, test: str = "full") -> tuple[list[str], list[str]]:
-    """(ปัญหาที่ต้องแก้ก่อน, คำเตือน)"""
+    """(problems to fix first, warnings)"""
     from .vocab import Vocab
     stops, warns = [], []
     ds, vocab, rooms = Dataset(ws), Vocab.load(ws), evalset.rooms(ws)
@@ -349,27 +349,27 @@ def preflight(ws: Workspace, profile: dict, version: str, test: str = "full") ->
     except SozoError as exc:
         return [str(exc)], []
     if len(items) < 20:
-        warns.append(f"มีภาพสไตล์ {profile['style']} แค่ {len(items)} ภาพ ผลจะยังไม่น่าเชื่อถือ")
+        warns.append(f"There are only {len(items)} images in the style {profile['style']}, so the result will not be reliable yet")
     same = {i["id"]: hits for i in items if (hits := ds.similar_to(i, rooms))}
     if same:
-        stops.append("ภาพเทรนซ้ำกับภาพเทส คะแนนจะสูงเกินจริง: " + ", ".join(f"{k} ~ {v[0]}" for k, v in same.items()))
+        stops.append("Some training images are the same as test images, so the score would be too high: " + ", ".join(f"{k} ~ {v[0]}" for k, v in same.items()))
     odd = [i["id"] for i in items if vocab.parse(i["furniture"], i["caption"])[1]]
     if odd:
-        warns.append(f"caption มีคำนอกคลังคำ {len(odd)} ภาพ: {', '.join(odd[:5])}")
+        warns.append(f"Captions with words outside the word list: {len(odd)} ({', '.join(odd[:5])})")
     left = [i for i in ds.items() if not i["approved"]]
     if left:
-        warns.append(f"ยังมี {len(left)} ภาพที่ยังไม่ได้ยืนยัน จึงไม่อยู่ในเวอร์ชันนี้")
+        warns.append(f"Images not approved yet, so not in this version: {len(left)}")
     if test != "none":
         if miss := evalset.missing_rooms(ws, profile["style"]):
-            stops.append(f"ภาพห้องสำหรับเทสยังขาด {len(miss)} ห้อง: {', '.join(miss[:4])}{' ...' if len(miss) > 4 else ''} "
-                         "(เพิ่มที่หน้า Dataset หรือเลือกไม่เทส)")
+            stops.append(f"Test room images still missing: {len(miss)} ({', '.join(miss[:4])}{' ...' if len(miss) > 4 else ''}) "
+                         "Add them on the Dataset page, or choose no test.")
         if problem := Qwen(ws).problem():
-            warns.append(problem + " (เทรนได้ แต่จะให้คะแนนไม่ได้จนกว่าจะแก้)")
+            warns.append(problem + " (You can train, but there will be no score until this is fixed.)")
     return stops, warns
 
 
 def notify(text: str) -> None:
-    """แจ้ง Discord ถ้าตั้ง SOZO_DISCORD_WEBHOOK ไว้ใน .env ส่งไม่ได้ก็ไม่กระทบงาน"""
+    """Send a Discord message if SOZO_DISCORD_WEBHOOK is set in .env. If it cannot be sent, the job is not affected."""
     if url := os.environ.get("SOZO_DISCORD_WEBHOOK"):
         try:
             httpx.post(url, json={"content": text, "allowed_mentions": {"parse": []}}, timeout=10)

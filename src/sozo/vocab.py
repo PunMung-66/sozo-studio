@@ -1,4 +1,4 @@
-"""คลังคำ: สร้างและตรวจ caption, สร้างคำถาม DSG จาก prompt เทส"""
+"""The word list: build and check captions, and turn test prompts into DSG questions"""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class Vocab:
 
     def parts(self, furniture: str) -> dict:
         if furniture not in self.furniture:
-            raise SozoError(f"ไม่มีเฟอร์นิเจอร์ '{furniture}' ในคลังคำ (มี: {', '.join(self.furniture)})")
+            raise SozoError(f"'{furniture}' is not in the word list (found: {', '.join(self.furniture)})")
         return self.furniture[furniture]
 
     def main_part(self, furniture: str) -> str:
@@ -43,49 +43,49 @@ class Vocab:
     def check_attribute(self, furniture: str, a: dict) -> str | None:
         parts, part, color, mat = self.parts(furniture), a["part"], a.get("color"), a.get("material")
         if part not in parts:
-            return f"{furniture} ไม่มีส่วน '{part}' ในคลังคำ"
+            return f"{furniture} has no part called '{part}' in the word list"
         if color and color not in parts[part]["colors"]:
-            return f"{part} ใช้สี '{color}' ไม่ได้"
+            return f"{part} cannot have the color '{color}'"
         if mat and mat not in parts[part]["materials"]:
-            return f"{part} ใช้วัสดุ '{mat}' ไม่ได้"
+            return f"{part} cannot have the material '{mat}'"
         if mat and color and color not in self.pairing[mat]:
-            return f"'{color}' ใช้คู่กับ '{mat}' ไม่ได้"
+            return f"'{color}' does not go with '{mat}'"
         return None
 
     def parse(self, furniture: str, text: str) -> tuple[list[dict], list[str]]:
-        """อ่าน caption กลับเป็นรายการส่วนประกอบ พร้อมคำเตือนสำหรับคำที่อยู่นอกคลังคำ"""
+        """Read a caption back into a list of parts, with warnings for words outside the word list."""
         attrs, warnings = [], []
         tags = [" ".join(t.lower().split()) for t in text.split(",") if t.strip()]
         if not tags:
-            return [], ["ยังไม่มี caption"]
+            return [], ["There is no caption yet"]
         if tags[0] != furniture:
-            warnings.append(f"คำแรกควรเป็น '{furniture}'")
+            warnings.append(f"The first word should be '{furniture}'")
         else:
             tags = tags[1:]
         if not tags:
-            warnings.append("ยังไม่ได้บอกสีหรือวัสดุของส่วนไหนเลย")
+            warnings.append("No part has a color or material yet")
         for tag in tags:
             part = next((p for p in sorted(self.parts(furniture), key=len, reverse=True)
                          if tag == p or tag.endswith(" " + p)), None)
             if part is None:
-                warnings.append(f"'{tag}' ไม่ได้ลงท้ายด้วยส่วนของ {furniture} ({', '.join(self.parts(furniture))})")
+                warnings.append(f"'{tag}' does not end with a part of the {furniture} ({', '.join(self.parts(furniture))})")
                 continue
             rest = tag[: -len(part)].strip()
             mat = next((m for m in sorted(self.materials, key=len, reverse=True)
                         if rest == m or rest.endswith(" " + m)), None)
             color = (rest[: -len(mat)].strip() if mat else rest) or None
             if color and color not in self.colors:
-                warnings.append(f"'{color}' ไม่อยู่ในคลังคำ")
+                warnings.append(f"'{color}' is not in the word list")
                 continue
             attr = {"part": part, "color": color, "material": mat}
             if problem := self.check_attribute(furniture, attr):
                 warnings.append(problem)
             if any(a["part"] == part for a in attrs):
-                warnings.append(f"มี '{part}' ซ้ำ")
+                warnings.append(f"'{part}' is there twice")
             attrs.append(attr)
         return attrs, warnings
 
-    # ------------------------------------------------ คำถาม DSG (กติกาเดียวกับ autocheck เดิม)
+    # ------------------------------------------------ DSG questions (same rules as the old autocheck)
     def questions(self, furniture: str, attributes: list[dict]) -> list[dict]:
         qs: list[dict] = []
         main = self.main_part(furniture)
@@ -114,8 +114,8 @@ class Vocab:
 
     def style_group(self, style: str, prompt_style: str, answer: dict) -> str | None:
         if prompt_style != "all":
-            return "prompt เฉพาะสไตล์" if prompt_style == style else None
+            return "Prompts for this style" if prompt_style == style else None
         if style not in self.styles or answer["type"] not in ("color", "material"):
             return None
         common = self.styles[style]["colors" if answer["type"] == "color" else "materials"]
-        return "คำในสไตล์" if answer["value"] in common else "คำนอกสไตล์"
+        return "Words in this style" if answer["value"] in common else "Words outside this style"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# ติดตั้ง Sozo Studio เป็น service บน server กลาง (Rocky Linux) รันซ้ำได้ ไม่ทับข้อมูลเดิม
-# ใช้: วางโปรเจกต์ไว้ที่ /opt/sozo-studio แล้วสั่ง  bash deploy/install.sh <IP ของเครื่องนี้ในวง Tailscale>
+# Install Sozo Studio as a service on the shared server (Rocky Linux). Safe to run again; it keeps existing data.
+# Usage: put the project in /opt/sozo-studio, then run  bash deploy/install.sh <this server's Tailscale IP>
 set -euo pipefail
-host="${1:?ใส่ IP ของเครื่องนี้ในวงส่วนตัว}"
+host="${1:?give the IP of this server on the private network}"
 cd /opt/sozo-studio
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -15,9 +15,9 @@ ENV
 chmod 600 .env
 set -a; . ./.env; set +a
 
-# servers.yaml และโปรไฟล์อยู่ใน workspace เพื่อให้แก้บนเครื่องนี้ได้โดยไม่ชนกับ git
+# servers.yaml and the profiles live in the workspace, so editing them here never clashes with git
 mkdir -p "$SOZO_WORKSPACE/profiles"
-# ใส่ IP และ user ของเครื่องเทรนใน $SOZO_WORKSPACE/servers.yaml หลังติดตั้ง
+# after installing, put the training server's IP and user in $SOZO_WORKSPACE/servers.yaml
 [ -e "$SOZO_WORKSPACE/servers.yaml" ] || cp configs/servers.yaml "$SOZO_WORKSPACE/"
 for f in configs/profiles/*.yaml; do
     [ -e "$SOZO_WORKSPACE/profiles/${f##*/}" ] || cp "$f" "$SOZO_WORKSPACE/profiles/"

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# ใช้ tag เวอร์ชันล่าสุดจาก GitHub (v1.2.3) แล้วรีสตาร์ต Sozo Studio (systemd เรียกทุก 5 นาที)
-# push ที่ไม่ติด tag ไม่มีผลกับเครื่องนี้ ถ้าอยากล็อกหรือถอยเวอร์ชัน ใส่ SOZO_VERSION=v1.2.3 ใน .env
-# รอจนไม่มีงานในคิวก่อนเสมอ และถ้าเวอร์ชันใหม่เปิดไม่ขึ้นจะย้อนกลับเอง
+# Move to the newest version tag on GitHub (v1.2.3) and restart Sozo Studio (systemd runs this every 5 minutes)
+# A push without a tag changes nothing here. To stay on a version or go back, put SOZO_VERSION=v1.2.3 in .env
+# It always waits until the job queue is empty, and goes back by itself if the new version does not open
 set -euo pipefail
 
 APP="${SOZO_APP:-/opt/sozo-studio}"
 SERVICE="${SOZO_SERVICE:-sozo-studio}"
 export PATH="$HOME/.local/bin:$PATH"
 
-install_version() {        # ลง library ตาม uv.lock, เพิ่มโปรไฟล์ใหม่ (ไม่ทับของเดิม), แล้วเปิดใหม่
+install_version() {        # install the packages in uv.lock, add new profiles (keeps existing ones), restart
     uv sync --frozen --no-dev --quiet || return 1
     mkdir -p "$SOZO_WORKSPACE/profiles"
     local f
@@ -23,20 +23,20 @@ install_version() {        # ลง library ตาม uv.lock, เพิ่ม�
     return 1
 }
 
-busy() {                   # มีงานรอหรือกำลังทำในคิว
+busy() {                   # is a job waiting or running?
     python3 - "$SOZO_WORKSPACE/jobs" <<'PY'
 import json, pathlib, sys
 for p in pathlib.Path(sys.argv[1]).glob("*.json"):
     try:
         if json.loads(p.read_text(encoding="utf-8")).get("status") in ("queued", "running"):
             sys.exit(0)
-    except ValueError:      # ไฟล์กำลังถูกเขียน ถือว่ามีงาน
+    except ValueError:      # the file is being written right now, so count it as a job
         sys.exit(0)
 sys.exit(1)
 PY
 }
 
-ci_state() {               # ผล CI ของ commit นี้บน GitHub: pass, wait หรือ fail (repo ต้องเป็น public)
+ci_state() {               # CI result for this commit on GitHub: pass, wait or fail (the repo must be public)
     local repo
     repo=$(git remote get-url origin | sed -nE 's#^(https://|git@)github\.com[:/](.+)$#\2#p')
     repo="${repo%.git}"
@@ -52,37 +52,37 @@ main() {
     cd "$APP"
     set -a; . ./.env; set +a
     if ! GIT_TERMINAL_PROMPT=0 git fetch --quiet --tags --force origin 2>/dev/null; then
-        echo "ดึงจาก GitHub ไม่ได้ (เน็ตหลุด หรือยังไม่มี repo) จะลองใหม่รอบหน้า"
+        echo "Cannot get updates from GitHub (no network, or the repo does not exist yet). Will try again next time."
         return 0
     fi
     local old new tag bad=.git/sozo-bad-commit
     tag="${SOZO_VERSION:-$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)}"
-    [ -n "$tag" ] || return 0                                  # ยังไม่มี tag เวอร์ชัน
+    [ -n "$tag" ] || return 0                                  # no version tag yet
     old=$(git rev-parse HEAD)
     new=$(git rev-parse --verify "refs/tags/$tag^{commit}")
     [ "$old" = "$new" ] && return 0
-    [ "$(cat "$bad" 2>/dev/null)" = "$new" ] && return 0       # เวอร์ชันนี้เคยเปิดไม่ขึ้น รอ tag ถัดไป
+    [ "$(cat "$bad" 2>/dev/null)" = "$new" ] && return 0       # this version did not open before; wait for the next tag
     case "$(ci_state "$new")" in
-        wait) echo "$tag รอ CI บน GitHub"; return 0 ;;
-        fail) echo "$tag ไม่ผ่าน CI จึงไม่อัปเดต แก้แล้วออก tag ใหม่" >&2; return 0 ;;
+        wait) echo "$tag is waiting for CI on GitHub"; return 0 ;;
+        fail) echo "$tag failed CI, so it was not installed. Fix it and push a new tag." >&2; return 0 ;;
     esac
     if busy; then
-        echo "มีเวอร์ชันใหม่ $tag แต่ยังมีงานในคิว รอให้เสร็จก่อน"
+        echo "$tag is available, but there are jobs in the queue. Waiting for them to finish."
         return 0
     fi
     if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-        echo "มีคนแก้ไฟล์บนเครื่องนี้โดยตรง จึงไม่อัปเดต ดูด้วย: git -C $APP status" >&2
+        echo "Files on this server were edited by hand, so the update was stopped. See: git -C $APP status" >&2
         return 1
     fi
     git checkout --quiet --detach "$new"
     if install_version; then
-        echo "อัปเดตแล้ว ${old:0:7} -> $tag (${new:0:7})"
+        echo "Updated ${old:0:7} -> $tag (${new:0:7})"
         return 0
     fi
-    echo "$tag เปิดไม่ขึ้น ย้อนกลับไป ${old:0:7}" >&2
+    echo "$tag did not open. Going back to ${old:0:7}" >&2
     echo "$new" > "$bad"
     git checkout --quiet --detach "$old"
-    install_version || echo "ย้อนกลับแล้วยังเปิดไม่ขึ้น ดู: journalctl -u $SERVICE" >&2
+    install_version || echo "It still does not open after going back. See: journalctl -u $SERVICE" >&2
     return 1
 }
 
