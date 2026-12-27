@@ -2,9 +2,75 @@
 
 from __future__ import annotations
 
+import re
+
 from .config import SozoError, Workspace, read_yaml
 
 _SUBJECT = {"bedding": "the bedding", "pillows": "the pillows"}
+_WORD = re.compile(r"[a-z0-9]+([ -][a-z0-9]+)*")
+
+
+def check_words(raw) -> dict:
+    """Stop at the first mistake in the word list, with a message that says where it is."""
+    def fail(text):
+        raise SozoError(f"Word list: {text}")
+
+    def table(value, where):
+        if not isinstance(value, dict) or not value:
+            fail(f"{where} must be a list of `name:` lines, and it cannot be empty")
+        for name in value:
+            word(name, where)
+        return value
+
+    def word(value, where):
+        if not isinstance(value, str) or not _WORD.fullmatch(value):
+            fail(f"'{value}' in {where} is not a word it can use. Use small English letters, numbers, single spaces and '-'. Put quotes around yes, no, on, off and numbers.")
+
+    def words(value, where, known=None, name=""):
+        if not isinstance(value, list):
+            fail(f"{where} must be a list like [white, black]")
+        for w in value:
+            word(w, where)
+            if known is not None and w not in known:
+                fail(f"'{w}' in {where} is not in {name}. Add it there first, or fix the spelling.")
+        if twice := [w for w in value if value.count(w) > 1]:
+            fail(f"'{twice[0]}' is in {where} twice")
+
+    def keys(value, where, needed, extra=()):
+        if missing := [k for k in needed if k not in value]:
+            fail(f"{where} needs `{missing[0]}:`")
+        if unknown := [k for k in value if k not in (*needed, *extra)]:
+            fail(f"{where} has `{unknown[0]}:`, which is not a setting. You can use: {', '.join((*needed, *extra))}")
+
+    if not isinstance(raw, dict):
+        fail("the file must start with `colors:`")
+    keys(raw, "the file", ("colors", "materials", "plural_parts", "furniture", "styles"))
+    words(raw["colors"], "colors")
+    for name, colors in table(raw["materials"], "materials").items():
+        if colors not in ("any", None):
+            words(colors, f"materials > {name}", raw["colors"], "colors")
+    words(raw["plural_parts"], "plural_parts")
+    for furniture, parts in table(raw["furniture"], "furniture").items():
+        for part, s in table(parts, f"furniture > {furniture}").items():
+            where = f"furniture > {furniture} > {part}"
+            if not isinstance(s, dict):
+                fail(f"{where} needs `colors:` and `materials:` under it")
+            keys(s, where, ("colors", "materials"), ("main", "optional"))
+            for k in ("main", "optional"):
+                if not isinstance(s.get(k, False), bool):
+                    fail(f"{where} > {k} must be true or false")
+            if s["colors"] != "any":
+                words(s["colors"], f"{where} > colors", raw["colors"], "colors")
+            words(s["materials"], f"{where} > materials", raw["materials"], "materials")
+        if (n := sum(s.get("main", False) for s in parts.values())) != 1:
+            fail(f"furniture > {furniture} must have `main: true` on exactly one part (now {n})")
+    for style, s in table(raw["styles"], "styles").items():
+        if not isinstance(s, dict):
+            fail(f"styles > {style} needs `colors:` and `materials:` under it")
+        keys(s, f"styles > {style}", ("colors", "materials"))
+        words(s["colors"], f"styles > {style} > colors", raw["colors"], "colors")
+        words(s["materials"], f"styles > {style} > materials", raw["materials"], "materials")
+    return raw
 
 
 class Vocab:
@@ -24,7 +90,7 @@ class Vocab:
 
     @classmethod
     def load(cls, ws: Workspace) -> Vocab:
-        return cls(read_yaml(ws.cfg("vocab.yaml")))
+        return cls(check_words(read_yaml(ws.cfg("vocab.yaml"))))
 
     def parts(self, furniture: str) -> dict:
         if furniture not in self.furniture:

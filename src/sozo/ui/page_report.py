@@ -18,7 +18,7 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
     banner(ws)
     gr.Markdown("# Report\nEvery run and test, newest first. Click one to download its adapter or report.")
     with gr.Row(equal_height=True):
-        style = gr.Radio([ALL, *Vocab.load(ws).styles], value=ALL, label="Style", scale=3)
+        style = gr.Radio([ALL], value=ALL, label="Style", scale=3)
         everything = gr.DownloadButton("Download all as CSV", scale=1)
     chosen, keys = gr.State(None), gr.State([])
     table = gr.Dataframe(headers=["Job", "Prompt match", "SSIM", "LPIPS", "Test set", "Images", "Config", "Version", "Test code", "Date"],
@@ -120,6 +120,7 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
         return {**refresh(style_), confirm: gr.Group(visible=False)}
 
     first = [table, keys, detail, everything]
+    demo.load(lambda: gr.Radio([ALL, *Vocab.load(ws).styles]), None, style, show_progress="hidden")
     demo.load(refresh, style, first, show_progress="hidden")
     style.change(refresh, style, first, show_progress="hidden")
     table.select(on_open, keys, [detail, chosen, title, big, adapter, html, csv, config, confirm, remove])

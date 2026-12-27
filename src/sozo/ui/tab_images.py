@@ -18,15 +18,14 @@ ALL = "All"
 
 
 def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
-    ds, vocab = Dataset(ws), Vocab.load(ws)
-    styles, furniture, size = list(vocab.styles), list(vocab.furniture), ws.studio["dataset"]["size"]
+    ds, size = Dataset(ws), ws.studio["dataset"]["size"]
 
     alerts = gr.HTML()
     with gr.Group():
         with gr.Row():
             files = gr.File(label="Add images: drop them here, any size or shape, more than one is fine", file_count="multiple", file_types=["image"], height=150, scale=3)
             with gr.Column(scale=1):
-                new_style = gr.Dropdown(styles, value=styles[0], label="Style")
+                new_style = gr.Dropdown([], label="Style")
                 add = gr.Button("Add images", variant="primary")
     with gr.Row():
         with gr.Column(scale=2, min_width=280):
@@ -49,7 +48,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
                 gr.Markdown("### Box and caption\nDrag a box around the furniture. Erase the part that is wrong. Every change is saved at once.")
                 canvas = mask_editor()
                 with gr.Row():
-                    kind = gr.Dropdown(furniture, value=None, label="Furniture", scale=1)
+                    kind = gr.Dropdown([], value=None, label="Furniture", scale=1)
                     caption = gr.Textbox(label="Caption (also the test prompt if this image is in a test set)", lines=2,
                                          placeholder="nightstand, dark wood body, gold metal handles", scale=3)
                 check = gr.Markdown(container=True)
@@ -59,7 +58,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
                     approve = gr.Button("Approve and go to the next image", variant="primary")
                 with gr.Accordion("More: teach another piece of furniture", open=False):
                     with gr.Row(equal_height=True):
-                        other = gr.Dropdown(furniture, value=None, label="Use this image to teach another piece of furniture")
+                        other = gr.Dropdown([], value=None, label="Use this image to teach another piece of furniture")
                         duplicate = gr.Button("Make a new item from this image")
 
     def alerts_html():
@@ -84,7 +83,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     def caption_note(item, furn, text):
         if not furn:
             return "<span class=sozo-bad>Choose the furniture first</span>"
-        lines = [f"<span class=sozo-bad>{escape(w)}</span>" for w in vocab.parse(furn, text)[1]] or ["<span class=sozo-ok>Every word is in the word list</span>"]
+        lines = [f"<span class=sozo-bad>{escape(w)}</span>" for w in Vocab.load(ws).parse(furn, text)[1]] or ["<span class=sozo-ok>Every word is in the word list</span>"]
         return "<br>".join(lines) + f"<br>Text used in training: `{training_caption({**item, 'caption': text})}`"
 
     def crop_view(item, pos, zoom_):
@@ -196,16 +195,18 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         gr.Info(f"Captions drafted: {len(todo)}. Check and approve them one by one.")
         return listing(filter_)
 
-    def on_open(filter_, item_id):
-        """The open image may have been moved or deleted on another tab."""
+    def on_open(filter_, item_id, style):
+        """The open image may have been moved or deleted on another tab, and the word list may have changed."""
+        words = Vocab.load(ws)
+        lists = {new_style: gr.Dropdown(list(words.styles), value=style if style in words.styles else next(iter(words.styles))),
+                 kind: gr.Dropdown(list(words.furniture)), other: gr.Dropdown(list(words.furniture))}
         try:
-            return {**listing(filter_), **({title: view(ds.get(item_id))[title]} if item_id else {})}
+            return {**lists, **listing(filter_), **({title: view(ds.get(item_id))[title]} if item_id else {})}
         except SozoError:
-            return {**listing(filter_), **closed()}
+            return {**lists, **listing(filter_), **closed()}
 
     show.change(listing, show, both, show_progress="hidden")
-    demo.load(listing, show, both, show_progress="hidden")
-    tab.select(on_open, [show, current], [*both, *screen], show_progress="hidden")
+    gr.on([demo.load, tab.select], on_open, [show, current, new_style], [*both, *screen, new_style, other], show_progress="hidden")
     add.click(on_add, [files, new_style, show], [*both, files, *screen])
     gallery.select(on_select, ids, screen, show_progress="hidden")
     gr.on([position.release, zoom.release], on_crop, [current, position, zoom], [whole, square], show_progress="hidden")
@@ -213,7 +214,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     in_turn = {"concurrency_id": "edit-image", "concurrency_limit": 1}
     recrop.click(on_recrop, [current, position, zoom, show], [*screen, *both], **in_turn)
     canvas.draw(on_draw, [current, show], [title, *both], show_progress="hidden", trigger_mode="multiple", **in_turn)
-    gr.on([caption.input, kind.input], on_type, [current, kind, caption], check, show_progress="hidden")
+    gr.on([caption.input, kind.input], on_type, [current, kind, caption], check, show_progress="hidden", trigger_mode="always_last")
     draft.click(on_draft, [current, kind], [caption, check])
     keep.click(on_save, [current, kind, caption, show], [*screen, *both], **in_turn)
     approve.click(on_approve, [current, kind, caption, show], [*screen, *both], **in_turn)

@@ -21,6 +21,12 @@ def parse_yes_no(raw: str) -> bool | None:
     return True if text.startswith("yes") else False if text.startswith("no") else None
 
 
+def allowed_words(vocab: Vocab, furniture: str) -> str:
+    """The words Qwen may choose from when it drafts a caption"""
+    return "\n".join(f"- {p}: colors {s['colors']}; materials {s['materials']}" + (" (skip if not there)" if s["optional"] else "")
+                     for p, s in vocab.parts(furniture).items())
+
+
 class Qwen:
     def __init__(self, ws: Workspace):
         self.cfg = ws.studio["qwen"]
@@ -78,11 +84,9 @@ class Qwen:
         if self.fake:
             return vocab.caption(furniture, [{"part": vocab.main_part(furniture), "color": "white", "material": None}])
         image = crop_around(load_object(ws, item["image"]), item["box"], self.cfg["crop_margin"], self.cfg["min_crop_size"])
-        rules = "\n".join(f"- {p}: colors {s['colors']}; materials {s['materials']}" + (" (skip if not there)" if s["optional"] else "")
-                          for p, s in parts.items())
         prompt = (f"This photo shows a {furniture}. List only the parts of the {furniture} you can clearly see, "
                   f"with their color and material. Ignore everything else in the photo. "
-                  f"Use null when you are not sure.\nAllowed parts and words:\n{rules}")
+                  f"Use null when you are not sure.\nAllowed parts and words:\n{allowed_words(vocab, furniture)}")
         schema = {"type": "object", "required": ["parts"], "properties": {"parts": {"type": "array", "items": {
             "type": "object", "required": ["part", "color", "material"], "properties": {
                 "part": {"type": "string", "enum": list(parts)},

@@ -12,7 +12,7 @@ from .mask_editor import drawn_mask, editor_value, mask_editor
 
 
 def build(ws: Workspace, demo: gr.Blocks) -> None:
-    queue, runs, styles = Queue(ws), Runs(ws), list(Vocab.load(ws).styles)
+    queue, runs = Queue(ws), Runs(ws)
     banner(ws)
     gr.Markdown("# Playground\nTry your own image with the adapters you choose. This does not count as a test score.")
     photo, area, waiting = gr.State(None), gr.State(None), gr.State("")
@@ -23,7 +23,7 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
                 gr.Markdown("Drag a box over the area to change")
                 canvas = mask_editor()
         with gr.Column(scale=2):
-            style = gr.Dropdown([("None", ""), *styles], value=styles[0], label="Style (added to the start of the prompt)")
+            style = gr.Dropdown([("None", "")], value="", label="Style (added to the start of the prompt)")
             prompt = gr.Textbox(label="prompt", lines=3, placeholder="nightstand, dark wood body, gold metal handles")
             adapters = gr.Dropdown([], label="Adapters (choose several to compare)", multiselect=True)
             with gr.Row():
@@ -70,8 +70,9 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
             return job_id, f"{STATUS[j['status']]} {j['stage']}{busy}", gr.skip(), gr.skip()
         return "", f"<span class=sozo-bad>{STATUS[j['status']]} {j['error']}</span>", gr.skip(), gr.skip()
 
-    demo.load(lambda: (gr.Dropdown(c := runs.adapter_choices(), value=[c[1][1]] if len(c) > 1 else ["none"]), history()),
-              None, [adapters, past], show_progress="hidden")
+    demo.load(lambda: (gr.Dropdown(c := runs.adapter_choices(), value=[c[1][1]] if len(c) > 1 else ["none"]), history(),
+                       gr.Dropdown([("None", ""), *(s := list(Vocab.load(ws).styles))], value=s[0])),
+              None, [adapters, past, style], show_progress="hidden")
     in_turn = {"concurrency_id": "play-area", "concurrency_limit": 1}       # a mask drawn just before Generate counts
     upload.upload(on_upload, upload, [photo, area, editor, canvas], **in_turn)
     canvas.draw(on_draw, upload, area, show_progress="hidden", trigger_mode="multiple", **in_turn)

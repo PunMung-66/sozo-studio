@@ -92,7 +92,16 @@ The format is `furniture, color material part, color material part, ...`
 nightstand, dark wood body, gold metal handles
 ```
 
-The style name is added to the front during training and testing. The words you can use are in [`configs/vocab.yaml`](configs/vocab.yaml). You get a warning for other words, but you can still use them.
+The style name is added to the front during training and testing. You get a warning for words outside the word list, but you can still use them.
+
+### Word list
+
+One file, `vocab.yaml`, has every color, material, furniture part and style. Edit it on **Dataset › Word list**. Qwen looks at the picture and chooses only from these words when it drafts a caption. The caption check and the test questions use the same words.
+
+- Studio checks the file before it saves, and shows the words Qwen can choose from.
+- Captions and test questions you already have do not change. Studio tells you which captions no longer fit the list.
+- You cannot remove a style or a piece of furniture that images, versions or config files still use.
+- Your edits are saved in `workspace/vocab.yaml`, so updates never overwrite them. The original stays in [`configs/vocab.yaml`](configs/vocab.yaml). After your first edit, new words in a later version of Studio do not appear by themselves.
 
 ## Training profiles
 
@@ -132,6 +141,7 @@ workspace/          your real data. Not in git, so back it up yourself.
 ├── data/raw        original photos
 ├── data/versions   each dataset version
 ├── tests/          each test set
+├── vocab.yaml      your word list, after your first edit
 └── runs/003-name/  adapter, profile used, scores, pictures
 workspace-example/  a copy of the example you have played with. Safe to delete.
 ```

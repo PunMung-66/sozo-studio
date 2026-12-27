@@ -83,6 +83,7 @@ If the test set improved a lot but holdout hardly did, the model is probably ove
 src/sozo/
 ├── config.py    where files are, and reading config
 ├── vocab.py     word list, caption checks, questions
+├── wordlist.py  editing the word list
 ├── images.py    crop, mask, find duplicates
 ├── dataset.py   images, folders and versions
 ├── testsets.py  test sets, their questions, seeds
