@@ -59,7 +59,7 @@ If Ollama runs on another computer, change `qwen.host` in [`configs/studio.yaml`
 
 | Step | Page | What to do |
 |---|---|---|
-| 1 | Dataset › Clean dataset images | Look at the size check, drop images in, choose the part to keep, click 2 corners to draw a box, let Qwen draft a caption, fix it, then approve. Every image is saved as 1:1 at 1024 × 1024. |
+| 1 | Dataset › Clean dataset images | Look at the size check, drop images in, choose the part to keep, drag a box around the furniture (erase what is wrong), let Qwen draft a caption, fix it, then approve. Every image is saved as 1:1 at 1024 × 1024. |
 | 2 | Dataset › Folders | Make folders and move images into them. Tick **This folder is for test images** for test and holdout photos. |
 | 3 | Dataset › Test images | Make a test set for each style, pick images from the test folders, and check the questions |
 | 4 | Dataset › Versions | Make a version, choose its folders, leave out images you do not want, and mark it **Ready to train** |

@@ -70,24 +70,13 @@ def mask_box(mask: Image.Image) -> list[int] | None:
     return list(b) if b else None
 
 
-def clean_box(a, b, size: int) -> list[int]:
-    (x1, x2), (y1, y2) = sorted((a[0], b[0])), sorted((a[1], b[1]))
-    box = [max(0, int(x1)), max(0, int(y1)), min(size, int(x2)), min(size, int(y2))]
-    if box[2] - box[0] < 16 or box[3] - box[1] < 16:
-        raise SozoError("The box is too small. Click an opposite corner that is further away.")
-    return box
-
-
-def overlay(im: Image.Image, mask: Image.Image | None = None, point=None) -> Image.Image:
+def overlay(im: Image.Image, mask: Image.Image | None = None) -> Image.Image:
     out = im.convert("RGB")
     if mask is not None:
         tint = Image.blend(out, Image.new("RGB", out.size, (235, 87, 40)), 0.42)
         out = Image.composite(tint, out, mask.convert("L"))
         if b := mask_box(mask):
             ImageDraw.Draw(out).rectangle(b, outline=(235, 87, 40), width=max(2, out.width // 256))
-    if point:
-        r, (x, y) = max(4, out.width // 128), point
-        ImageDraw.Draw(out).ellipse((x - r, y - r, x + r, y + r), fill=(235, 87, 40), outline="white", width=2)
     return out
 
 

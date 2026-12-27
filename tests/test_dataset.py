@@ -1,10 +1,14 @@
+import base64
+import io
+
 import pytest
 from PIL import Image
 
 from sozo.config import SozoError, read_json
 from sozo.dataset import NO_FOLDER, Dataset, stage
-from sozo.images import clean_box, crop_preview, crop_square, load_object, mask_box
+from sozo.images import crop_preview, crop_square, load_object, mask_box
 from sozo.runs import Runs
+from sozo.ui.mask_editor import drawn_mask
 
 
 def picture(path, size, color="red", at=0.0):
@@ -195,15 +199,30 @@ def test_data_from_the_older_studio_still_opens(ws, ds):
     assert ds.version("v001")["status"] == "ready"
 
 
-def test_portrait_crop_and_box_order():
+def test_portrait_crop():
     im = Image.new("RGB", (100, 300), "white")
     im.paste("blue", (0, 200, 100, 300))
     assert crop_square(im, 50, 1.0).getpixel((25, 25)) == (0, 0, 255)
     dim = crop_preview(im, 1.0, 1.0)
     assert dim.getpixel((dim.width // 2, 5)) != (255, 255, 255) and dim.getpixel((dim.width // 2, dim.height - 20)) == (0, 0, 255)
-    assert clean_box((300, 400), (100, 50), 1024) == [100, 50, 300, 400]
-    with pytest.raises(SozoError):
-        clean_box((1, 1), (3, 3), 1024)
+
+
+def test_a_drawn_mask_is_saved_and_erasing_all_of_it_needs_a_new_box(ds):
+    mask = Image.new("L", (1024, 1024))
+    mask.paste(255, (100, 100, 400, 400))
+    mask.paste(0, (100, 100, 200, 400))       # the wrong part, erased
+    buf = io.BytesIO()
+    mask.save(buf, "PNG")
+    item = ds.set_mask("0001", drawn_mask("data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()))
+    assert item["box"] == [200, 100, 400, 400] and not item["approved"]
+    item = ds.set_mask("0001", Image.new("L", (1024, 1024)))
+    assert item["mask"] is None and item["box"] is None and stage(item) == "mask"
+
+
+def test_a_broken_mask_from_the_browser():
+    for bad in ("", "data:image/png;base64,", "data:image/png;base64,AAAA", "not a picture"):
+        with pytest.raises(SozoError):
+            drawn_mask(bad)
 
 
 def test_bad_file(ds, tmp_path):

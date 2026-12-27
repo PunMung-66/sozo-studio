@@ -8,10 +8,11 @@ import gradio as gr
 
 from ..config import SozoError, Workspace
 from ..dataset import NO_FOLDER, STAGES, Dataset, now, stage, training_caption
-from ..images import clean_box, crop_preview, crop_square, load_object, open_photo, overlay, thumbnail
+from ..images import crop_preview, crop_square, load_object, open_photo, thumbnail
 from ..qwen import Qwen
 from ..vocab import Vocab
 from .common import friendly
+from .mask_editor import drawn_mask, editor_value, mask_editor
 
 ALL = "All"
 
@@ -33,7 +34,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
             gallery = gr.Gallery(columns=2, height=860, label="Choose an image", allow_preview=False, object_fit="cover")
             draft_all = gr.Button("Draft captions with Qwen for every image without one")
         with gr.Column(scale=5, min_width=420):
-            current, ids, corner = gr.State(""), gr.State([]), gr.State(None)
+            current, ids = gr.State(""), gr.State([])
             title = gr.Markdown("Choose an image on the left to start")
             with gr.Column(visible=False) as editor:
                 gr.Markdown("### Choose the part to keep")
@@ -45,8 +46,8 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
                     zoom = gr.Slider(1, 3, 1, step=0.05, label="Zoom")
                     recrop = gr.Button("Save this part")
                 gr.Markdown("If the part changes, draw the box again.")
-                gr.Markdown("### Box and caption")
-                canvas = gr.Image(label="Click 2 opposite corners to draw a box around the furniture", type="pil", interactive=False, height=520, buttons=[])
+                gr.Markdown("### Box and caption\nDrag a box around the furniture. Erase the part that is wrong. Every change is saved at once.")
+                canvas = mask_editor()
                 with gr.Row():
                     kind = gr.Dropdown(furniture, value=None, label="Furniture", scale=1)
                     caption = gr.Textbox(label="Caption (also the test prompt if this image is in a test set)", lines=2,
@@ -56,15 +57,10 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
                     draft = gr.Button("Draft with Qwen")
                     keep = gr.Button("Save for now")
                     approve = gr.Button("Approve and go to the next image", variant="primary")
-                with gr.Accordion("More: paint the mask, or teach another piece of furniture", open=False):
+                with gr.Accordion("More: teach another piece of furniture", open=False):
                     with gr.Row(equal_height=True):
                         other = gr.Dropdown(furniture, value=None, label="Use this image to teach another piece of furniture")
                         duplicate = gr.Button("Make a new item from this image")
-                    paint_open = gr.Button("Paint the mask with a brush (instead of a box)")
-                    with gr.Column(visible=False) as painter:
-                        brush = gr.ImageEditor(label="Paint over the furniture", type="pil", height=520, transforms=[], sources=[],
-                                               brush=gr.Brush(colors=["#eb5728"], default_size=60, color_mode="fixed"), layers=False)
-                        paint_save = gr.Button("Use the painted mask")
 
     def alerts_html():
         found, newest = ds.size_alerts()
@@ -95,23 +91,25 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         photo = open_photo(ws.data / item["raw"])
         return crop_preview(photo, pos, zoom_), crop_square(photo, 512, pos, zoom_)
 
+    def heading(item):
+        w, h = item["raw_size"]
+        where = item.get("folder") or NO_FOLDER
+        return f"### {item['id']}  \n{item['style']} · {STAGES[stage(item)]} · folder: {where} · from {item['source']} ({w} × {h})"
+
     def view(item):
         im = load_object(ws, item["image"])
         mask = load_object(ws, item["mask"]) if item["mask"] else None
-        w, h = item["raw_size"]
-        where = item.get("folder") or NO_FOLDER
-        info = f"### {item['id']}  \n{item['style']} · {STAGES[stage(item)]} · folder: {where} · from {item['source']} ({w} × {h})"
         big, small = crop_view(item, item["crop"]["position"], item["crop"]["zoom"])
         furn = item["furniture"] or None
-        return {title: info, editor: gr.Column(visible=True), canvas: overlay(im, mask), kind: furn, caption: item["caption"],
+        return {title: heading(item), editor: gr.Column(visible=True), canvas: editor_value(item["id"], im, mask), kind: furn, caption: item["caption"],
                 check: caption_note(item, furn, item["caption"]), whole: big, square: small, position: item["crop"]["position"],
-                zoom: item["crop"]["zoom"], current: item["id"], corner: None, painter: gr.Column(visible=False)}
+                zoom: item["crop"]["zoom"], current: item["id"]}
 
-    screen = [title, editor, canvas, kind, caption, check, whole, square, position, zoom, current, corner, painter]
+    screen = [title, editor, canvas, kind, caption, check, whole, square, position, zoom, current]
     both = [gallery, ids, alerts]
 
     def closed(text="Choose an image on the left to start"):
-        return {title: text, editor: gr.Column(visible=False), current: "", corner: None}
+        return {title: text, editor: gr.Column(visible=False), current: ""}
 
     @friendly
     def on_add(paths, style, filter_):
@@ -138,16 +136,10 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         return crop_view(ds.get(item_id), pos, zoom_) if item_id else (gr.skip(), gr.skip())
 
     @friendly
-    def on_canvas(item_id, first, filter_, evt: gr.SelectData):
-        """The first click remembers a corner, the second click makes the box."""
-        im = load_object(ws, ds.get(item_id)["image"])
-        if first is None:
-            return {canvas: overlay(im, point=evt.index), corner: evt.index}
-        item = ds.set_box(item_id, clean_box(first, evt.index, im.width))
-        shown = view(item)
-        for part in (kind, caption, check, position, zoom, whole, square):       # keep what is being typed
-            shown.pop(part)
-        return {**shown, **listing(filter_)}
+    def on_draw(item_id, filter_, evt: gr.EventData):
+        """Save the mask to the image it was drawn on. Only the title changes, so what is being typed stays."""
+        item = ds.set_mask(evt.key, drawn_mask(evt.mask))
+        return {**({title: heading(item)} if item["id"] == item_id else {}), **listing(filter_)}
 
     @friendly
     def on_type(item_id, furn, text):
@@ -165,7 +157,9 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     def on_save(item_id, furn, text, filter_):
         item = ds.set_caption(item_id, text, furniture=furn)
         gr.Info("Saved")
-        return {**view(item), **listing(filter_)}
+        shown = view(item)
+        shown.pop(canvas)       # it is saved already, and Undo must go on working
+        return {**shown, **listing(filter_)}
 
     @friendly
     def on_approve(item_id, furn, text, filter_):
@@ -187,17 +181,6 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         if not furn:
             raise SozoError("Choose the furniture first")
         return {**view(ds.copy_for(item_id, furn)), **listing(filter_)}
-
-    @friendly
-    def on_paint_open(item_id):
-        return gr.Column(visible=True), load_object(ws, ds.get(item_id)["image"])
-
-    @friendly
-    def on_paint_save(item_id, value, filter_):
-        layers = (value or {}).get("layers") or []
-        if not layers:
-            raise SozoError("Nothing is painted yet")
-        return {**view(ds.set_mask(item_id, layers[0].convert("RGBA").getchannel("A"))), **listing(filter_)}
 
     @friendly
     def on_draft_all(filter_, progress=gr.Progress()):
@@ -226,13 +209,13 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     add.click(on_add, [files, new_style, show], [*both, files, *screen])
     gallery.select(on_select, ids, screen, show_progress="hidden")
     gr.on([position.release, zoom.release], on_crop, [current, position, zoom], [whole, square], show_progress="hidden")
-    recrop.click(on_recrop, [current, position, zoom, show], [*screen, *both])
-    canvas.select(on_canvas, [current, corner, show], [*screen, *both], show_progress="hidden")
+    # these change the same image, so they wait for each other: a mask drawn just before a click is saved first
+    in_turn = {"concurrency_id": "edit-image", "concurrency_limit": 1}
+    recrop.click(on_recrop, [current, position, zoom, show], [*screen, *both], **in_turn)
+    canvas.draw(on_draw, [current, show], [title, *both], show_progress="hidden", trigger_mode="multiple", **in_turn)
     gr.on([caption.input, kind.input], on_type, [current, kind, caption], check, show_progress="hidden")
     draft.click(on_draft, [current, kind], [caption, check])
-    keep.click(on_save, [current, kind, caption, show], [*screen, *both])
-    approve.click(on_approve, [current, kind, caption, show], [*screen, *both])
+    keep.click(on_save, [current, kind, caption, show], [*screen, *both], **in_turn)
+    approve.click(on_approve, [current, kind, caption, show], [*screen, *both], **in_turn)
     duplicate.click(on_duplicate, [current, other, show], [*screen, *both])
-    paint_open.click(on_paint_open, current, [painter, brush])
-    paint_save.click(on_paint_save, [current, brush, show], [*screen, *both])
     draft_all.click(on_draft_all, show, both)

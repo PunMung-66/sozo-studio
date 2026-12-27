@@ -130,9 +130,8 @@ class Dataset:
         item = self.get(item_id)
         size = load_object(self.ws, item["image"]).size
         mask = mask.convert("L").resize(size, Image.NEAREST).point(lambda v: 255 if v > 127 else 0)
-        if not (box := mask_box(mask)):
-            raise SozoError("The mask is empty. Paint over the furniture first.")
-        item.update(mask=save_object(self.ws, mask), box=box, approved=False)
+        box = mask_box(mask)       # None when everything was erased: the image needs a box again
+        item.update(mask=save_object(self.ws, mask) if box else None, box=box, approved=False)
         return self.save(item)
 
     def set_caption(self, item_id: str, caption: str, approve: bool = False, draft: bool = False, furniture: str | None = None) -> dict:

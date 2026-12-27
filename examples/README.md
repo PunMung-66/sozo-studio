@@ -21,7 +21,7 @@ The style is called `demo` because these images are not japandi, industrial or g
 uv run sozo studio --example
 ```
 
-1. **Dataset › Clean dataset images**: click image `0005`, then click 2 corners around the lamp on the left
+1. **Dataset › Clean dataset images**: click image `0005`, then drag a box around the lamp on the left
 2. Choose the furniture `lamp` and type the caption `lamp, white fabric shade` (or let Qwen draft it if Ollama is set up), then approve it
 3. **Versions** tab: click New version, choose both folders, mark it Ready to train and save. You get `v002`.
 4. **Train**: choose the config `demo`, then click "Check before training"
