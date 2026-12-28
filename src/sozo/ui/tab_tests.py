@@ -8,7 +8,7 @@ from pathlib import Path
 import gradio as gr
 
 from ..config import SozoError, Workspace, write_text
-from ..dataset import Dataset, stage
+from ..dataset import Dataset, short_id, stage
 from ..images import thumbnail
 from ..testsets import USES, TestSets, check_questions
 from .common import friendly
@@ -99,7 +99,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         have = {i["image"] for i in sets.get(key)["images"]} if key else set()
         items = [i for i in ds.items() if ds.is_test(i) and i["id"] not in have and where in (ALL, i["folder"])]
         chosen = [i for i in chosen if i in {x["id"] for x in items}]
-        pics = [(thumbnail(ws, i["image"], i["mask"]), f"{'✓ PICKED · ' if i['id'] in chosen else ''}{i['id'][:4]}{'' if stage(i) == 'ready' else ' · not approved'}") for i in items]
+        pics = [(thumbnail(ws, i["image"], i["mask"]), f"{'✓ ' if i['id'] in chosen else ''}{short_id(i)}{'' if stage(i) == 'ready' else ' · not approved'}") for i in items]
         return {pool: pics, from_ids: [i["id"] for i in items], from_picked: chosen,
                 add: gr.Button(f"Add {len(chosen)} image{'s' if len(chosen) > 1 else ''}" if chosen else "Add the picked images")}
 
@@ -124,7 +124,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         path = ws.root / "exports" / f"{key}.json"
         write_text(path, sets.to_json(key))
         return {**out, notes: "\n\n".join(text), heading: f"### Images in {t['name']}", in_ids: [e["image"] for e, _ in rows],
-                inside: [(thumbnail(ws, i["image"], i["mask"]), f"{i['id'][:4]} · {len(e['questions'])} questions{'' if e['caption'] == i['caption'] else ' · caption changed'}") for e, i in rows],
+                inside: [(thumbnail(ws, i["image"], i["mask"]), f"{short_id(i)} · {len(e['questions'])} questions{'' if e['caption'] == i['caption'] else ' · caption changed'}") for e, i in rows],
                 download: gr.DownloadButton(value=str(path), interactive=True)}
 
     def questions_view(key, name):

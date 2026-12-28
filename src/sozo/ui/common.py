@@ -27,6 +27,8 @@ CSS = """
 .sozo-job{display:grid;grid-template-columns:minmax(200px,1.3fr) 90px 2fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--border-color-primary);align-items:center}
 .sozo-job progress{width:100%;height:8px;accent-color:#f97316}
 .sozo-bad{color:#c0392b}.dark .sozo-bad{color:#ff8a7a}
+.sozo-about{background:var(--block-background-fill)!important;font-size:14px;line-height:1.5;overflow-wrap:anywhere}.sozo-about p{margin:0 0 4px}.sozo-about b{color:var(--body-text-color-subdued);font-weight:500}
+.sozo-4 .thumbnail-item.selected{border-color:var(--border-color-primary)!important;box-shadow:none!important}
 .sozo-ok{color:#2e7d5b}.dark .sozo-ok{color:#7fd1ae}
 @media(max-width:640px){.sozo-job{grid-template-columns:1fr}}
 footer{display:none!important}

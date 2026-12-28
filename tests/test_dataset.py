@@ -182,7 +182,7 @@ def test_deleting_an_image_deletes_the_original_but_versions_keep_theirs(ws, ds,
     assert kept == {item["image"], item["mask"]}
     ds.delete_version("v002")
     assert not (ws.data / item["image"]).exists()
-    assert int(ds.import_photo(photo, "demo")["id"]) == int(item["id"]) + 1       # numbers are not used again
+    assert ds.import_photo(photo, "demo")["id"] == item["id"]       # nothing uses the number any more
 
 
 def test_two_items_from_one_photo_share_the_original(ws, ds, photo):
@@ -248,3 +248,48 @@ def test_the_original_photo_stays_while_another_image_uses_it(ws):
     assert raw.exists()
     ds.delete_images(["0002", "0003"])
     assert not raw.exists()
+
+
+def test_ids_run_by_letter_and_a_deleted_number_is_used_again(ws, ds, photo):
+    add = lambda letter="": ds.import_photo(photo, "demo", letter=letter)["id"]
+    first = add()
+    assert first == "0008" and [add("t"), add("T"), add("H"), add()] == ["T0001", "T0002", "H0001", "0009"]
+    ds.delete_images(["0008", "T0001"])
+    assert [add(), add("T"), add("T"), add()] == ["0008", "T0001", "T0003", "0010"]
+    assert "H" in ds.letters() and ds.copy_for("T0002", "nightstand")["id"] == "T0004"
+    for bad in ("ก", "T-1", "ABCD"):
+        with pytest.raises(SozoError):
+            add(bad)
+
+
+def test_the_number_of_a_deleted_image_is_not_used_again_while_a_version_has_it(ds, photo):
+    a, b = approved(ds, photo)["id"], ds.import_photo(photo, "demo")["id"]
+    v = ds.create_version("", [NO_FOLDER], [], "draft")["name"]
+    ds.delete_images([a, b])
+    assert ds.import_photo(photo, "demo")["id"] == b
+    with pytest.raises(SozoError, match="still uses it"):
+        ds.change_id(b, a)
+    ds.delete_version(v)
+    assert ds.import_photo(photo, "demo")["id"] == a
+
+
+def test_a_new_image_never_overwrites_the_photo_of_a_renamed_one(ws, ds, tmp_path):
+    a = ds.import_photo(picture(tmp_path / "a.jpg", (1024, 1024), "red"), "demo")
+    old = (ws.data / a["raw"]).read_bytes()
+    a = ds.change_id(a["id"], "t 5")
+    b = ds.import_photo(picture(tmp_path / "b.jpg", (1024, 1024), "blue", 0.7), "demo")
+    assert (a["id"], b["id"]) == ("T0005", "0008") and a["raw"] != b["raw"]
+    assert (ws.data / a["raw"]).read_bytes() == old
+
+
+def test_changing_an_id(ws, ds, photo):
+    left = approved(ds, photo)["id"]
+    v = ds.create_version("", ["bedroom", NO_FOLDER], [left], "draft")["name"]
+    assert ds.change_id("0001", "T")["id"] == "T0001" and ds.change_id("T0001", "T")["id"] == "T0001"
+    assert ds.change_id(left, "A7")["id"] == "A0007"
+    assert "T0001" in [i["id"] for i in ds.version(v)["items"]] and ds.version(v)["left_out"] == ["A0007"]
+    assert ds.change_id("T0001", "1")["id"] == "0001"
+    for bad, why in (("0002", "another image"), ("", "Type the new ID"), ("0", "An ID is"), ("รูป1", "An ID is"), ("../x", "An ID is")):
+        with pytest.raises(SozoError, match=why):
+            ds.change_id("0001", bad)
+    assert ds.get("0001")["id"] == "0001"

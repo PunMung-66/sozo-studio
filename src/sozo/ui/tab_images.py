@@ -7,7 +7,7 @@ from html import escape
 import gradio as gr
 
 from ..config import SozoError, Workspace
-from ..dataset import NO_FOLDER, STAGES, Dataset, now, stage, training_caption
+from ..dataset import NO_FOLDER, STAGES, Dataset, now, short_id, split_id, stage, training_caption
 from ..images import crop_preview, crop_square, load_object, open_photo, thumbnail
 from ..qwen import Qwen
 from ..vocab import Vocab
@@ -17,15 +17,22 @@ from .mask_editor import drawn_mask, editor_value, mask_editor
 ALL = "All"
 
 
+def mark(item: dict) -> str:
+    """Which image is open. The ID alone is not enough: it can go to another image after a delete or a change of ID."""
+    return f"{item['id']}|{item['raw']}|{item['created']}"
+
+
 def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     ds, size = Dataset(ws), ws.studio["dataset"]["size"]
 
     alerts = gr.HTML()
     with gr.Group():
         with gr.Row():
-            files = gr.File(label="Add images: drop them here, any size or shape, more than one is fine", file_count="multiple", file_types=["image"], height=150, scale=3)
+            files = gr.File(label="Add images: drop them here, any size or shape, more than one is fine", file_count="multiple", file_types=["image"], height=250, scale=3)
             with gr.Column(scale=1):
                 new_style = gr.Dropdown([], label="Style")
+                letter = gr.Dropdown([], value="", label="Letters in front of the ID", allow_custom_value=True,
+                                     info="T gives T0001, T0002, ... You can type others.")
                 add = gr.Button("Add images", variant="primary")
     with gr.Row():
         with gr.Column(scale=2, min_width=280):
@@ -61,6 +68,19 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
                         other = gr.Dropdown([], value=None, label="Use this image to teach another piece of furniture")
                         duplicate = gr.Button("Make a new item from this image")
 
+    def opened(marked):
+        """The image that is open here, if it still is the same one"""
+        name = marked.split("|")[0]
+        try:
+            if mark(item := ds.get(name)) == marked:
+                return item
+        except SozoError:
+            pass
+        raise SozoError(f"{name} was deleted or got another ID. Choose the image again on the left.")
+
+    def letter_list(value):
+        return gr.Dropdown([("No letters (0001)", ""), *[(x, x) for x in ds.letters()]], value=value or "")
+
     def alerts_html():
         found, newest = ds.size_alerts()
         if not newest:
@@ -77,7 +97,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
 
     def listing(filter_):
         items = [i for i in reversed(ds.items()) if filter_ == ALL or stage(i) == filter_]
-        pics = [(thumbnail(ws, i["image"], i["mask"]), f"{i['id'][:4]} · {STAGES[stage(i)]}") for i in items]
+        pics = [(thumbnail(ws, i["image"], i["mask"]), f"{short_id(i)} · {STAGES[stage(i)]}") for i in items]
         return {gallery: pics, ids: [i["id"] for i in items], alerts: alerts_html()}
 
     def caption_note(item, furn, text):
@@ -100,9 +120,9 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         mask = load_object(ws, item["mask"]) if item["mask"] else None
         big, small = crop_view(item, item["crop"]["position"], item["crop"]["zoom"])
         furn = item["furniture"] or None
-        return {title: heading(item), editor: gr.Column(visible=True), canvas: editor_value(item["id"], im, mask), kind: furn, caption: item["caption"],
+        return {title: heading(item), editor: gr.Column(visible=True), canvas: editor_value(mark(item), im, mask), kind: furn, caption: item["caption"],
                 check: caption_note(item, furn, item["caption"]), whole: big, square: small, position: item["crop"]["position"],
-                zoom: item["crop"]["zoom"], current: item["id"]}
+                zoom: item["crop"]["zoom"], current: mark(item)}
 
     screen = [title, editor, canvas, kind, caption, check, whole, square, position, zoom, current]
     both = [gallery, ids, alerts]
@@ -111,20 +131,23 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         return {title: text, editor: gr.Column(visible=False), current: ""}
 
     @friendly
-    def on_add(paths, style, filter_):
+    def on_add(paths, style, front, filter_):
         if not paths:
             raise SozoError("Choose image files first")
+        front, number = split_id(front or "")
+        if number is not None:
+            raise SozoError("Write only letters here. The numbers run by themselves.")
         added, bad, batch = [], [], now()
         for p in paths:
             try:
-                added.append(ds.import_photo(p, style, batch=batch))
+                added.append(ds.import_photo(p, style, batch=batch, letter=front))
             except SozoError as exc:
                 bad.append(str(exc))
         if bad:
             gr.Warning("<br>".join(escape(b) for b in bad), title=f"Files skipped: {len(bad)}")
         if added:
-            gr.Info(f"Images added: {len(added)}. They are in All images on the Folders tab.")
-        return {**listing(filter_), files: None, **(view(added[0]) if added else {})}
+            gr.Info(f"Images added: {len(added)} ({', '.join(i['id'] for i in added[:4])}{', ...' if len(added) > 4 else ''}). They are in All images on the Folders tab.")
+        return {**listing(filter_), files: None, letter: letter_list(front), **(view(added[0]) if added else {})}
 
     @friendly
     def on_select(names, evt: gr.SelectData):
@@ -132,21 +155,21 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
 
     @friendly
     def on_crop(item_id, pos, zoom_):
-        return crop_view(ds.get(item_id), pos, zoom_) if item_id else (gr.skip(), gr.skip())
+        return crop_view(opened(item_id), pos, zoom_) if item_id else (gr.skip(), gr.skip())
 
     @friendly
     def on_draw(item_id, filter_, evt: gr.EventData):
         """Save the mask to the image it was drawn on. Only the title changes, so what is being typed stays."""
-        item = ds.set_mask(evt.key, drawn_mask(evt.mask))
-        return {**({title: heading(item)} if item["id"] == item_id else {}), **listing(filter_)}
+        item = ds.set_mask(opened(evt.key)["id"], drawn_mask(evt.mask))
+        return {**({title: heading(item)} if evt.key == item_id else {}), **listing(filter_)}
 
     @friendly
     def on_type(item_id, furn, text):
-        return caption_note(ds.get(item_id), furn, text) if item_id else ""
+        return caption_note(opened(item_id), furn, text) if item_id else ""
 
     @friendly
     def on_draft(item_id, furn):
-        item = {**ds.get(item_id), "furniture": furn}
+        item = {**opened(item_id), "furniture": furn}
         if not item["mask"] or not furn:
             raise SozoError("Choose the furniture and draw the box first, so Qwen knows what to look at")
         text = Qwen(ws).draft_caption(ws, item)       # shown in the text box first; the old caption stays until you save
@@ -154,7 +177,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
 
     @friendly
     def on_save(item_id, furn, text, filter_):
-        item = ds.set_caption(item_id, text, furniture=furn)
+        item = ds.set_caption(opened(item_id)["id"], text, furniture=furn)
         gr.Info("Saved")
         shown = view(item)
         shown.pop(canvas)       # it is saved already, and Undo must go on working
@@ -162,24 +185,25 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
 
     @friendly
     def on_approve(item_id, furn, text, filter_):
-        ds.set_caption(item_id, text, approve=True, furniture=furn)
+        name = opened(item_id)["id"]
+        ds.set_caption(name, text, approve=True, furniture=furn)
         left = [i["id"] for i in reversed(ds.items()) if stage(i) != "ready"]
-        after = [i for i in left if i < item_id] or left
+        after = [i for i in left if i < name] or left
         done = closed("### All images are approved  \nPut them in folders on the Folders tab, then make a version")
         return {**listing(filter_), **(view(ds.get(after[0])) if after else done)}
 
     @friendly
     def on_recrop(item_id, pos, zoom_, filter_):
-        had = ds.get(item_id)["mask"]
-        item = ds.recrop(item_id, pos, zoom_)
-        gr.Info("Saved. Draw the box again." if had and not item["mask"] else "Saved")
+        old = opened(item_id)
+        item = ds.recrop(old["id"], pos, zoom_)
+        gr.Info("Saved. Draw the box again." if old["mask"] and not item["mask"] else "Saved")
         return {**view(item), **listing(filter_)}
 
     @friendly
     def on_duplicate(item_id, furn, filter_):
         if not furn:
             raise SozoError("Choose the furniture first")
-        return {**view(ds.copy_for(item_id, furn)), **listing(filter_)}
+        return {**view(ds.copy_for(opened(item_id)["id"], furn)), **listing(filter_)}
 
     @friendly
     def on_draft_all(filter_, progress=gr.Progress()):
@@ -190,24 +214,24 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         for n, item in enumerate(todo):
             progress((n, len(todo)), desc=item["id"])
             text = qwen.draft_caption(ws, item)
-            if not ds.get(item["id"])["caption"]:       # someone typed one while we waited: keep it
+            if not opened(mark(item))["caption"]:       # someone typed one while we waited: keep it
                 ds.set_caption(item["id"], text, draft=True)
         gr.Info(f"Captions drafted: {len(todo)}. Check and approve them one by one.")
         return listing(filter_)
 
-    def on_open(filter_, item_id, style):
+    def on_open(filter_, item_id, style, front):
         """The open image may have been moved or deleted on another tab, and the word list may have changed."""
         words = Vocab.load(ws)
         lists = {new_style: gr.Dropdown(list(words.styles), value=style if style in words.styles else next(iter(words.styles))),
-                 kind: gr.Dropdown(list(words.furniture)), other: gr.Dropdown(list(words.furniture))}
+                 kind: gr.Dropdown(list(words.furniture)), other: gr.Dropdown(list(words.furniture)), letter: letter_list(front)}
         try:
-            return {**lists, **listing(filter_), **({title: view(ds.get(item_id))[title]} if item_id else {})}
+            return {**lists, **listing(filter_), **({title: heading(opened(item_id))} if item_id else {})}
         except SozoError:
             return {**lists, **listing(filter_), **closed()}
 
     show.change(listing, show, both, show_progress="hidden")
-    gr.on([demo.load, tab.select], on_open, [show, current, new_style], [*both, *screen, new_style, other], show_progress="hidden")
-    add.click(on_add, [files, new_style, show], [*both, files, *screen])
+    gr.on([demo.load, tab.select], on_open, [show, current, new_style, letter], [*both, *screen, new_style, other, letter], show_progress="hidden")
+    add.click(on_add, [files, new_style, letter, show], [*both, files, letter, *screen])
     gallery.select(on_select, ids, screen, show_progress="hidden")
     gr.on([position.release, zoom.release], on_crop, [current, position, zoom], [whole, square], show_progress="hidden")
     # these change the same image, so they wait for each other: a mask drawn just before a click is saved first

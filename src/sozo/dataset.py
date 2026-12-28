@@ -2,7 +2,7 @@
 
     data/raw/              original photos, never changed
     data/objects/          1024x1024 images and masks, stored by hash and shared by everything that uses them
-    data/items/*.json      1 file = 1 image + 1 piece of furniture
+    data/items/*.json      1 file = 1 image + 1 piece of furniture. The file name is the image ID: 0001, or T0001 with letters in front
     data/folders.json      folder name -> type (train or test). An image is in one folder or in none.
     data/versions/         v001.json, v002.json, ... the images in each version (locked once a training run uses it)
 """
@@ -27,6 +27,7 @@ FOLDER_TYPES = {"train": "Training images", "test": "Test images"}
 NO_FOLDER = "No folder yet"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 CUT_ALERT = 0.30        # tell the user when the square crop cuts off more than this part of a photo
+LETTERS = ("T", "H", "A", "S")     # offered first in the letter list; any other 1 to 3 letters work too
 TOO_SMALL = 768         # shorter side in pixels: below this a photo is clearly blurry at 1024
 
 
@@ -40,6 +41,19 @@ def stage(item: dict) -> str:
     if not (item.get("caption") and item.get("furniture")):
         return "caption"
     return "ready" if item.get("approved") else "review"
+
+
+def short_id(item: dict) -> str:
+    """The ID without the furniture name that the first version of Studio put after it"""
+    return item["id"].split("-")[0]
+
+
+def split_id(text: str) -> tuple[str, int | None]:
+    """'t1' -> ('T', 1), 'T' -> ('T', None), '12' -> ('', 12)"""
+    m = re.fullmatch(r"([A-Z]{0,3})([0-9]{0,6})", "".join(text.split()).upper())
+    if not m or (m[2] and not int(m[2])):
+        raise SozoError("An ID is a number with up to 3 letters (A to Z) in front, for example 0012 or T0012")
+    return m[1], int(m[2]) if m[2] else None
 
 
 def training_caption(item: dict) -> str:
@@ -73,30 +87,100 @@ class Dataset:
         write_json(self.items_dir / f"{item['id']}.json", item)
         return item
 
-    def _new_id(self) -> str:
-        """Numbers are never used twice, even after an image is deleted."""
+    def letters(self) -> list[str]:
+        """The letters to choose from: the usual ones, then others already in use"""
+        used = {re.match("[A-Z]*", p.stem)[0] for p in self.items_dir.glob("*.json")}
+        return [*LETTERS, *sorted(used - {"", *LETTERS})]
+
+    def _kept_ids(self) -> dict[str, set]:
+        """{ID: {(image, furniture)}} of the images in versions, trainings and tests.
+        A deleted image can still be in one of these, so its ID must not be given to another image."""
+        out: dict = {}
+        for v in self.versions():
+            for i in v["items"]:
+                out.setdefault(short_id(i), set()).add((i["image"], i["furniture"]))
+            for name in v["left_out"]:
+                out.setdefault(name.split("-")[0], set()).add(("left out", ""))
+        for p in self.ws.runs.glob("*/items.json"):
+            for i in read_json(p):
+                out.setdefault(short_id(i), set()).add((i["image"], i["furniture"]))
+        for p in self.ws.runs.glob("*/**/tasks.json"):
+            for t in read_json(p):
+                out.setdefault(str(t.get("prompt_id", "")).split("-")[0], set()).add((t["image"], t.get("meta", {}).get("furniture")))
+        return out
+
+    def _new_id(self, letter: str = "") -> str:
+        """The lowest free number with this letter, so the number of a deleted image is used again.
+        The empty file made here keeps the ID until the image is saved."""
+        letter = split_id(letter)[0]
         self.items_dir.mkdir(parents=True, exist_ok=True)
-        counter = self.ws.data / "last_id.json"
-        n = max([int(p.stem.split("-")[0]) for p in self.items_dir.glob("[0-9]*.json")], default=0)
-        n = max([n, read_json(counter, 0), *(int(i["id"].split("-")[0]) for v in self.versions() for i in v["items"])])
+        taken = {p.stem.split("-")[0] for p in self.items_dir.glob("*.json")} | set(self._kept_ids())
+        n = 0
         while True:
             n += 1
+            name = f"{letter}{n:04d}"
+            if name in taken:
+                continue
             try:
-                (self.items_dir / f"{n:04d}.json").touch(exist_ok=False)
+                (self.items_dir / f"{name}.json").touch(exist_ok=False)
             except FileExistsError:
                 continue
-            write_json(counter, n)
-            return f"{n:04d}"
+            return name
 
-    def import_photo(self, path: str | Path, style: str, furniture: str = "", batch: str = "") -> dict:
+    def change_id(self, item_id: str, text: str) -> dict:
+        """Give an image another ID, for example T0012. Only letters ('T') means the next free number with them.
+        Test sets and versions follow. Trainings and tests that are done keep the ID they had."""
+        item = self.get(item_id)
+        letter, number = split_id(text)
+        if not letter and number is None:
+            raise SozoError("Type the new ID first, for example T0012")
+        name = f"{letter}{number:04d}" if number else ""
+        if short_id(item) == name or (not name and re.match("[A-Z]*", item["id"])[0] == letter):
+            return item
+        if name:
+            taken = any(p.stem.split("-")[0] == name for p in self.items_dir.glob("*.json"))
+            if taken or self._kept_ids().get(name, set()) - {(item["image"], item["furniture"])}:
+                why = "another image has it" if taken else "a version, a training or a test still uses it for another image"
+                raise SozoError(f"You cannot use {name}, because {why}. Type only {letter} to get the next free number."
+                                if letter else f"You cannot use {name}, because {why}.")
+            try:
+                (self.items_dir / f"{name}.json").touch(exist_ok=False)
+            except FileExistsError:
+                raise SozoError(f"You cannot use {name}, because another image has it.") from None
+        else:
+            name = self._new_id(letter)
+        old = item["id"]
+        # first_id keeps the test code the same, so new scores can still be compared with old ones
+        new = self.save({**item, "id": name, "first_id": item.get("first_id", old)})
+        for p in self.ws.tests.glob("*.json"):
+            t = read_json(p)
+            if any(i["image"] == old for i in t["images"]):
+                write_json(p, {**t, "images": [{**i, "image": name} if i["image"] == old else i for i in t["images"]]})
+        for v in self.versions():
+            if old in v["left_out"] or any(i["id"] == old for i in v["items"]):
+                self._write(v, items=[{**i, "id": name} if i["id"] == old else i for i in v["items"]],
+                            left_out=sorted(name if i == old else i for i in v["left_out"]))
+        (self.items_dir / f"{old}.json").unlink()
+        return new
+
+    def _raw_path(self, item_id: str, suffix: str) -> Path:
+        """Where to keep the original photo. The name can be taken by an image that had this ID before."""
+        folder, n = self.ws.data / "raw", 1
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{item_id}{suffix}"
+        while path.exists():
+            n += 1
+            path = folder / f"{item_id}_{n}{suffix}"
+        return path
+
+    def import_photo(self, path: str | Path, style: str, furniture: str = "", batch: str = "", letter: str = "") -> dict:
         path = Path(path)
         im = open_photo(path)
         if furniture:
             Vocab.load(self.ws).parts(furniture)
         square = crop_square(im, self.ws.studio["dataset"]["size"])
-        item_id = self._new_id()
-        raw = self.ws.data / "raw" / f"{item_id}{path.suffix.lower()}"
-        raw.parent.mkdir(parents=True, exist_ok=True)
+        item_id = self._new_id(letter)
+        raw = self._raw_path(item_id, path.suffix.lower())
         shutil.copyfile(path, raw)
         return self.save({
             "id": item_id, "source": path.name, "raw": f"raw/{raw.name}", "raw_size": list(im.size), "batch": batch or now(),
@@ -108,7 +192,8 @@ class Dataset:
         """Use the same image for another piece of furniture in it. It stays in the same folder, so training and test never mix."""
         src = self.get(item_id)
         Vocab.load(self.ws).parts(furniture)
-        return self.save({**src, "id": self._new_id(), "furniture": furniture, "mask": None, "box": None,
+        src.pop("first_id", None)
+        return self.save({**src, "id": self._new_id(re.match("[A-Z]*", src["id"])[0]), "furniture": furniture, "mask": None, "box": None,
                           "caption": "", "draft": "", "approved": False, "created": now()})
 
     def recrop(self, item_id: str, position: float, zoom: float) -> dict:
@@ -325,6 +410,9 @@ class Dataset:
         size = self.size_of(files)
         for i in ids:
             (self.items_dir / f"{self.get(i)['id']}.json").unlink()
+        for v in self.versions():       # the number is free now, and a new image with it must not be left out
+            if set(v["left_out"]) & set(ids):
+                self._write(v, left_out=[i for i in v["left_out"] if i not in ids])
         self._erase(files)
         return size
 

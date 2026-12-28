@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from html import escape
+
 import gradio as gr
 
 from ..config import SozoError, Workspace
-from ..dataset import FOLDER_TYPES, NO_FOLDER, Dataset
+from ..dataset import FOLDER_TYPES, NO_FOLDER, STAGES, Dataset, short_id, stage
 from ..images import thumbnail
 from .common import SHOW_QUESTION, friendly, megabytes
 
@@ -35,6 +37,11 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
             gallery = gr.Gallery(columns=4, height=640, elem_classes="sozo-4", label="Click images to pick them", allow_preview=False, object_fit="cover")
         with gr.Column(scale=1, min_width=250):
             count = gr.Markdown("### Nothing picked")
+            with gr.Group(visible=False) as details:
+                photo = gr.Image(show_label=False, interactive=False, height=220, buttons=[])
+                new_id = gr.Textbox(label="Image ID", info="For example T0012. Type only T to get the next free number.", max_lines=1)
+                save_id = gr.Button("Save the ID", variant="primary")
+                about = gr.HTML(padding=True, elem_classes="sozo-about")
             target = gr.Dropdown([], label="Move to folder")
             move = gr.Button("Move", variant="primary")
             take_out = gr.Button("Take out of the folder")
@@ -53,7 +60,20 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
 
     def pictures(items, chosen, sets):
         return [(thumbnail(ws, i["image"], i["mask"]),
-                 f"{'✓ PICKED · ' if i['id'] in chosen else ''}{i['id'][:4]} · {sets[i['id']][0][0] if i['id'] in sets else i.get('folder') or 'no folder'}") for i in items]
+                 f"{'✓ ' if i['id'] in chosen else ''}{short_id(i)} · {sets[i['id']][0][0] if i['id'] in sets else i.get('folder') or 'no folder'}") for i in items]
+
+    def details_view(chosen, items, sets):
+        """Everything about the picked image. Hidden while more than one is picked, so the buttons below stay close."""
+        if len(chosen) != 1:
+            return {details: gr.Group(visible=False)}
+        i = next(x for x in items if x["id"] == chosen[0])
+        w, h = i["raw_size"]
+        used = ", ".join(v["name"] for v in ds.versions() if any(x["id"] == i["id"] for x in v["items"]))
+        rows = [("Style", i["style"]), ("Furniture", i["furniture"] or "-"), ("Caption", i["caption"] or "-"), ("Status", STAGES[stage(i)]),
+                ("Folder", i.get("folder") or NO_FOLDER), ("Test set", ", ".join(n for n, _ in sets.get(i["id"], [])) or "-"),
+                ("Versions", used or "-"), ("Photo", f"{i['source']} ({w} × {h})"), ("Added", i["created"][:16])]
+        return {details: gr.Group(visible=True), photo: thumbnail(ws, i["image"], i["mask"]), new_id: short_id(i),
+                about: "".join(f"<p><b>{k}</b> {escape(v)}</p>" for k, v in rows)}
 
     def view(where=ALL, chosen=()):
         items, folders, sets = ds.items(), ds.folders(), ds.in_test_sets()
@@ -67,13 +87,25 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         return {folder: gr.Radio(folder_choices(items, folders), value=where), heading: f"### {where}{kind}", ids: names, picked: chosen,
                 gallery: pictures(shown, set(chosen), sets), count: f"### {n} image{'s' if n != 1 else ''} picked" if n else "### Nothing picked",
                 target: gr.Dropdown([(f"{f}{' (test)' if k == 'test' else ''}", f) for f, k in folders.items()]),
-                change: gr.Accordion(visible=real), rename_to: where if real else "", confirm: gr.Group(visible=False)}
+                change: gr.Accordion(visible=real), rename_to: where if real else "", confirm: gr.Group(visible=False),
+                **details_view(chosen, items, sets)}
 
-    screen = [folder, heading, ids, picked, gallery, count, target, change, rename_to, confirm]
+    screen = [folder, heading, ids, picked, gallery, count, target, change, rename_to, confirm, details, photo, new_id, about]
 
     def on_pick(where, names, chosen, evt: gr.SelectData):
         name = names[evt.index]
         return view(where, [i for i in chosen if i != name] if name in chosen else [*chosen, name])
+
+    @friendly
+    def on_save_id(where, chosen, text):
+        if len(chosen) != 1:
+            raise SozoError("Pick one image first")
+        item = ds.change_id(chosen[0], text)
+        if item["id"] == chosen[0]:
+            gr.Info(f"The ID is still {short_id(item)}")
+        else:
+            gr.Info(f"{chosen[0]} is now {item['id']}")
+        return view(where, [item["id"]])
 
     @friendly
     def on_create(name, test):
@@ -134,6 +166,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
     gallery.select(on_pick, [folder, ids, picked], screen, show_progress="hidden")
     pick_all.click(lambda f, names: view(f, names), [folder, ids], screen, show_progress="hidden")
     clear.click(lambda f: view(f), folder, screen, show_progress="hidden")
+    gr.on([save_id.click, new_id.submit], on_save_id, [folder, picked, new_id], screen, concurrency_id="edit-image", concurrency_limit=1)
     create.click(on_create, [new_name, is_test], [*screen, new_name, is_test])
     rename.click(on_rename, [folder, rename_to], screen)
     remove.click(on_remove, folder, screen)

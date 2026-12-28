@@ -4,7 +4,7 @@ import pytest
 
 from sozo.config import SozoError
 from sozo.dataset import Dataset
-from sozo.testsets import TestSets, check_questions
+from sozo.testsets import TestSets, check_questions, fingerprint, plan
 
 Q = [{"id": 1, "text": "Is there a table?", "depends_on": []}, {"id": 2, "text": "Does it have legs?", "depends_on": [1]},
      {"id": 5, "text": "Are the legs black?", "depends_on": [2]}]
@@ -74,3 +74,13 @@ def test_json_out_and_in(sets):
         with pytest.raises(SozoError):
             sets.load_json("test-demo", bad)
     assert sets.get("test-demo")["images"] == t["images"]
+
+
+def test_a_new_id_keeps_the_test_set_and_the_test_code(ws):
+    sets = TestSets(ws)
+    before = plan(ws, "test-demo", "demo", [1], None)
+    sets.ds.change_id("0006", "H")
+    after = plan(ws, "test-demo", "demo", [1], None)
+    assert sets.entry("test-demo", "H0001") and not sets.problems("test-demo")[0]
+    assert "H0001_s1" in [t["id"] for t in after] and [t["image"] for t in after] == [t["image"] for t in before]
+    assert fingerprint(ws, after) == fingerprint(ws, before)

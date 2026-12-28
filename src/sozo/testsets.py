@@ -185,18 +185,19 @@ def plan(ws: Workspace, key: str, style: str, seeds: list[int], adapter: str | N
         item = sets.ds.get(entry["image"])
         for seed in seeds:
             tasks.append({
-                "id": f"{item['id']}_s{seed}", "prompt_id": item["id"], "seed": seed, "adapter": adapter,
+                "id": f"{item['id']}_s{seed}", "first_id": f"{item.get('first_id', item['id'])}_s{seed}", "prompt_id": item["id"], "seed": seed, "adapter": adapter,
                 "image": item["image"], "mask": item["mask"], "box": item["box"], "prompt": f"{style}, {item['caption']}",
                 "meta": {"furniture": item["furniture"]}, "questions": entry["questions"]})
     return tasks
 
 
 def fingerprint(ws: Workspace, tasks: list[dict]) -> str:
-    """A code for the test conditions. Scores can only be compared between runs with the same code."""
+    """A code for the test conditions. Scores can only be compared between runs with the same code.
+    A new image ID does not change it."""
     s = ws.studio
     gen = {k: v for k, v in s["generation"].items() if k != "seeds"}
     checker = {k: v for k, v in s["qwen"].items() if k != "host"}
-    what = [gen, checker, [[t[k] for k in ("id", "image", "mask", "prompt", "questions")] for t in tasks]]
+    what = [gen, checker, [[t.get("first_id", t["id"]), *(t[k] for k in ("image", "mask", "prompt", "questions"))] for t in tasks]]
     return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:10]
 
 

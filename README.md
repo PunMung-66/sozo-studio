@@ -76,6 +76,10 @@ The home page always tells you what to do next.
 ## Folders, versions and test sets
 
 - An image is in one folder, or in none. New images have no folder until you choose one.
+- Every image has an ID, such as `0012`. To see at a glance what an image is for, choose **Letters in front of the ID** when you add images: `T` gives `T0001`, `T0002` and so on. Leave it empty and the numbers run by themselves.
+- To change an ID later, click one image on the Folders tab. Its details open on the right. Type the new ID, or only `T` for the next free number, and save. Test sets and versions follow. Reports you already have keep the old ID, and new scores can still be compared with them.
+- The letters are only a label. The folder still decides if an image is for training or for testing.
+- When you delete an image, the next new image gets its number. Studio skips the number if a version, a training or a test still uses it, so one ID never means two photos there.
 - A photo in a test folder cannot be in any other folder, and versions never use it. So the model is never tested on a photo it was trained on.
 - Pick test photos **before** the first training. A photo that a run has trained on cannot become a test image.
 - You can edit a version until a run uses it. Then it is locked, but you can still copy it, change its status and note, or delete it.

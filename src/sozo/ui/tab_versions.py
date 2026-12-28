@@ -7,7 +7,7 @@ import threading
 import gradio as gr
 
 from ..config import SozoError, Workspace
-from ..dataset import NO_FOLDER, STATUSES, Dataset, count_by, stage
+from ..dataset import NO_FOLDER, STATUSES, Dataset, count_by, short_id, stage
 from ..images import thumbnail
 from ..remote import Target
 from .common import SHOW_QUESTION, friendly, megabytes
@@ -51,7 +51,7 @@ def build(ws: Workspace, demo: gr.Blocks, tab: gr.Tab) -> None:
         return out_
 
     def pictures(items, left_out):
-        return [(thumbnail(ws, i["image"], i["mask"]), f"{i['id'][:4]} · {'OUT' if i['id'] in left_out else 'in'}") for i in items]
+        return [(thumbnail(ws, i["image"], i["mask"]), f"{short_id(i)} · {'OUT' if i['id'] in left_out else 'in'}") for i in items]
 
     def view(name=""):
         try:
