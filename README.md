@@ -66,7 +66,7 @@ If Ollama runs on another computer, change `qwen.host` in [`configs/studio.yaml`
 | 5 | Train › Test a finished run | Test plain SDXL. Once per style. |
 | 6 | Train › Train | Choose a config, a version and a test set, then start. It trains, tests, scores and makes the report by itself. |
 | 7 | Report | See the scores of every job. Download the adapter, the HTML report (to judge the pictures by eye) or the CSV. |
-| 8 | Playground | Try your own images and compare adapters |
+| 8 | Playground | Try your own images and compare adapters. Type the **Seeds** you want: 1 picture per seed for each adapter. The same seed gives the same starting noise, so adapters are easy to compare. |
 | End | Train › Test a finished run | Run the holdout set once, on the best run, to check for overfitting |
 
 The home page always tells you what to do next.

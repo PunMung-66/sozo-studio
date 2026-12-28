@@ -6,6 +6,7 @@ from ..config import SozoError, Workspace
 from ..images import crop_square, mask_box, open_photo
 from ..jobs import STATUS, Queue
 from ..runs import Runs
+from ..testsets import parse_seeds
 from ..vocab import Vocab
 from .common import banner, friendly
 from .mask_editor import drawn_mask, editor_value, mask_editor
@@ -13,6 +14,7 @@ from .mask_editor import drawn_mask, editor_value, mask_editor
 
 def build(ws: Workspace, demo: gr.Blocks) -> None:
     queue, runs = Queue(ws), Runs(ws)
+    usual_seed = ws.studio["generation"]["seeds"][0]
     banner(ws)
     gr.Markdown("# Playground\nTry your own image with the adapters you choose. This does not count as a test score.")
     photo, area, waiting = gr.State(None), gr.State(None), gr.State("")
@@ -27,7 +29,7 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
             prompt = gr.Textbox(label="prompt", lines=3, placeholder="nightstand, dark wood body, gold metal handles")
             adapters = gr.Dropdown([], label="Adapters (choose several to compare)", multiselect=True)
             with gr.Row():
-                count = gr.Slider(1, 4, 1, step=1, label="Images per adapter")
+                seeds = gr.Textbox(value=str(usual_seed), label="Seeds", info="1 picture per seed for each adapter, for example 42, 123")
                 scale = gr.Slider(0, 1.5, 1, step=0.05, label="Adapter strength")
             go = gr.Button("Generate", variant="primary", size="lg")
             state = gr.Markdown()
@@ -51,10 +53,10 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
         return mask if mask_box(mask) else None
 
     @friendly
-    def on_go(im, mask, text, style_, chosen, n, scale_):
+    def on_go(im, mask, text, style_, chosen, seeds_, scale_):
         if im is None or mask is None:
             raise SozoError("Upload an image and drag a box over the area to change first")
-        job = queue.add_play(im, mask, text, style_, chosen, [42, 123, 2024, 7][:int(n)], scale_)
+        job = queue.add_play(im, mask, text, style_, chosen, parse_seeds(seeds_, []) or [usual_seed], scale_)
         return job["id"], "Added to the queue"
 
     def tick(job_id):
@@ -76,6 +78,6 @@ def build(ws: Workspace, demo: gr.Blocks) -> None:
     in_turn = {"concurrency_id": "play-area", "concurrency_limit": 1}       # a mask drawn just before Generate counts
     upload.upload(on_upload, upload, [photo, area, editor, canvas], **in_turn)
     canvas.draw(on_draw, upload, area, show_progress="hidden", trigger_mode="multiple", **in_turn)
-    go.click(on_go, [photo, area, prompt, style, adapters, count, scale], [waiting, state], **in_turn)
+    go.click(on_go, [photo, area, prompt, style, adapters, seeds, scale], [waiting, state], **in_turn)
     past.input(lambda j: queue.play_images(queue.get(j)), past, result)
     gr.Timer(2).tick(tick, waiting, [waiting, state, result, past], show_progress="hidden")
