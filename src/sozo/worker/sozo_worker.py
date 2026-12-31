@@ -146,6 +146,36 @@ def load_pipe(model: str):
     return pipe, "cuda"
 
 
+def zoom_box(mask, zoom: float) -> tuple:
+    """The square part of the photo to work on: the mask box with room around it, so small furniture gets enough pixels.
+    zoom 2 = a square twice as wide as the longest side of the box. 0 = always the whole photo."""
+    w, h = mask.size
+    box = mask.point(lambda v: 255 if v > 127 else 0).getbbox()
+    if not zoom or not box:
+        return 0, 0, w, h
+    x1, y1, x2, y2 = box
+    side = round(max(x2 - x1, y2 - y1, min(w, h) / 4) * zoom)
+    if side >= min(w, h):
+        return 0, 0, w, h
+    x = min(max(0, (x1 + x2 - side) // 2), w - side)
+    y = min(max(0, (y1 + y2 - side) // 2), h - side)
+    return x, y, x + side, y + side
+
+
+def put_back(room, mask, img, part: tuple, keep_room: bool):
+    """Put the new part into the photo. keep_room = everything outside the mask stays exactly as in the original."""
+    from PIL import Image, ImageChops, ImageFilter
+
+    out = room.copy()
+    out.paste(img.convert("RGB").resize((part[2] - part[0], part[3] - part[1]), Image.LANCZOS), part[:2])
+    if not keep_room:
+        return out
+    hard = mask.point(lambda v: 255 if v > 127 else 0)
+    # soft edge, only on the inside of the mask, so nothing outside it changes
+    soft = ImageChops.multiply(hard, hard.filter(ImageFilter.MinFilter(9)).filter(ImageFilter.GaussianBlur(4)))
+    return Image.composite(out, room, soft)
+
+
 def generate(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
     import torch
     from PIL import Image
@@ -172,10 +202,13 @@ def generate(job: dict, job_dir: Path, store: Path, progress: Progress) -> None:
                 print("adapter:", current or "none (baseline)", flush=True)
             room = Image.open(store / t["image"]).convert("RGB")
             mask = Image.open(store / t["mask"]).convert("L")
-            img = pipe(prompt=t["prompt"], negative_prompt=g.get("negative_prompt") or None, image=room, mask_image=mask,
+            part = zoom_box(mask, g.get("zoom") or 0)
+            small_room, small_mask = (im.crop(part).resize(room.size, how) for im, how in ((room, Image.LANCZOS), (mask, Image.NEAREST)))
+            img = pipe(prompt=t["prompt"], negative_prompt=g.get("negative_prompt") or None, image=small_room, mask_image=small_mask,
                        width=room.width, height=room.height, strength=g["strength"], num_inference_steps=g["steps"],
                        guidance_scale=g["guidance"],
                        generator=torch.Generator(device).manual_seed(t["seed"])).images[0]
+            img = put_back(room, mask, img, part, g.get("keep_room", False))
             img.save(images / f"{t['id']}.tmp.png")
             os.replace(images / f"{t['id']}.tmp.png", images / f"{t['id']}.png")
             done += 1

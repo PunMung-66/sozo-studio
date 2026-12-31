@@ -6,7 +6,9 @@ generation:
   model: diffusers/stable-diffusion-xl-1.0-inpainting-0.1
   steps: 50
   guidance: 7.5
-  strength: 1.0
+  strength: 0.99               # keep it below 1.0, or this model changes the colors of the whole room
+  zoom: 2.0                    # work on a square this many times wider than the box, so small furniture gets enough pixels (0 = always the whole photo)
+  keep_room: true              # put the original photo back outside the mask
   negative_prompt: "bad anatomy, deformed, ugly, blurry"
   seeds: [42, 123, 2024]       # a full test uses every seed, a quick test uses only the first
 
@@ -18,6 +20,10 @@ qwen:
   temperature: 0
   crop_margin: 0.15            # how much extra to keep around the box when showing it to Qwen
   min_crop_size: 256
+  also_called:                 # added to the question "Is there a ... in the image?", so other names for the same item count as yes
+    nightstand: bedside table or small bedside cabinet
+    lamp: table lamp or floor lamp
+    closet: wardrobe or tall clothes cabinet
 
 dataset:
   size: 1024                   # every image is cropped to 1:1 and resized to this

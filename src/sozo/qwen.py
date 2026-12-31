@@ -66,6 +66,12 @@ class Qwen:
             self._post(ASK.format(question=question), image)
         return parse_yes_no(raw), raw
 
+    def wording(self, q: dict) -> str:
+        """Add other names to "Is there a nightstand in the image?", because Qwen says no when it would call it a cabinet"""
+        name = q.get("value")
+        also = (self.cfg.get("also_called") or {}).get(name) if q.get("type") == "furniture" else None
+        return q["text"].replace(f" {name} ", f" {name} ({also}) ", 1) if also else q["text"]
+
     def answer_all(self, image, questions: list[dict]) -> list[dict]:
         """If a main question is answered no, its follow-up questions are not asked and count as no."""
         done: dict[int, dict] = {}
@@ -73,7 +79,7 @@ class Qwen:
             if any(done[p]["answer"] is not True for p in q["depends_on"]):
                 done[q["id"]] = {**q, "answer": False, "raw": "", "skipped": True}
             else:
-                value, raw = self.yes_no(image, q["text"])
+                value, raw = self.yes_no(image, self.wording(q))
                 done[q["id"]] = {**q, "answer": value, "raw": raw, "skipped": False}
         return list(done.values())
 

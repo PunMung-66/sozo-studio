@@ -133,7 +133,8 @@ One file in `profiles/` is one set of values (the "Config file" on the Train pag
 Qwen answers yes/no questions about each image, for example "Are the nightstand handles gold?". The score is the share of yes answers. If the main question is no (for example, there is no nightstand in the image), all its follow-up questions count as no.
 
 - A full test makes 1 picture per seed for each test image (3 seeds: 42, 123, 2024). A quick test uses only the first seed. You can change the seeds on the Train page.
-- Only compare jobs with the same **test code** on the Report page. The code changes if you change the test images, questions, seeds, number of steps or Qwen model.
+- Only compare jobs with the same **test code** on the Report page. The code changes if you change the test images, questions, seeds, picture settings or Qwen settings.
+- SSIM and LPIPS are almost perfect when `keep_room` is on in `configs/studio.yaml`, because the original photo is put back outside the box. Then they only show that nothing went wrong there.
 - Scores do not see everything, so look at the pictures in the HTML report too.
 
 ## Where files are
